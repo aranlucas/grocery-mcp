@@ -1,4 +1,4 @@
-# From “what's for dinner?” to a Kroger-ready list
+# Grocery Shopping MCP
 
 [![CI](https://github.com/aranlucas/grocery-shopping-mcp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aranlucas/grocery-shopping-mcp/actions/workflows/ci.yml)
 [![MIT License](https://img.shields.io/github/license/aranlucas/grocery-shopping-mcp)](LICENSE)
@@ -8,6 +8,8 @@
 An OAuth-protected MCP server for Kroger/QFC shopping, running as a Cloudflare Worker. It searches products and weekly deals, tracks your pantry, saves shopping lists and meal plans, and adds reviewed lists to your Kroger cart. Checkout stays in Kroger.
 
 ## Connect a client
+
+[The hosted service](https://meals.lucasarango.space/) publishes its [OAuth resource](https://meals.lucasarango.space/.well-known/oauth-protected-resource/mcp) on the Workers domain. Use the full endpoint below when setting up a client.
 
 Point a remote MCP client with OAuth support at `https://ai-meal-planner-mcp.aranlucas.workers.dev/mcp`. Signing in links your Kroger account. Clients that need a local proxy can run `pnpm dlx mcp-remote <url>`.
 
