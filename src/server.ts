@@ -275,7 +275,15 @@ export const app = {
 };
 
 function fetch(request: Request, env: AppEnv, execution?: ExecutionContext) {
-  const services = Context.make(WorkerBindings, env).pipe(
+  const alias = "https://meals.lucasarango.space";
+
+  const bindings =
+    env.MCP_RESOURCE_URL === "https://ai-meal-planner-mcp.aranlucas.workers.dev/mcp" &&
+    new URL(request.url).origin === alias
+      ? { ...env, MCP_RESOURCE_URL: alias + "/mcp" }
+      : env;
+
+  const services = Context.make(WorkerBindings, bindings).pipe(
     Context.add(WaitUntil, execution ? (promise) => execution.waitUntil(promise) : null),
   );
 
