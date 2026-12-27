@@ -9,9 +9,9 @@ An OAuth-protected MCP server for Kroger/QFC shopping, running as a Cloudflare W
 
 ## Connect a client
 
-[The hosted service](https://meals.lucasarango.space/) publishes its [OAuth resource](https://meals.lucasarango.space/.well-known/oauth-protected-resource/mcp) on the Workers domain. Use the full endpoint below when setting up a client.
+[The hosted service](https://meals.lucasarango.space/) publishes its [OAuth resource](https://meals.lucasarango.space/.well-known/oauth-protected-resource/mcp). Use the same hostname for discovery and sign-in.
 
-Point a remote MCP client with OAuth support at `https://ai-meal-planner-mcp.aranlucas.workers.dev/mcp`. Signing in links your Kroger account. Clients that need a local proxy can run `pnpm dlx mcp-remote <url>`.
+Point a remote MCP client with OAuth support at `https://meals.lucasarango.space/mcp`. Signing in links your Kroger account. Clients that need a local proxy can run `pnpm dlx mcp-remote <url>`.
 
 Prices are estimates, and product data can be up to 10 minutes old. Weekly-ad prices can be older and may need a digital coupon or a minimum quantity. Confirm store, fulfillment, availability and price in Kroger before checkout.
 
