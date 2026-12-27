@@ -1,4 +1,4 @@
-# From “what's for dinner?” to a Kroger-ready list
+# Grocery Shopping MCP
 
 [![CI](https://github.com/aranlucas/grocery-shopping-mcp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aranlucas/grocery-shopping-mcp/actions/workflows/ci.yml)
 [![MIT License](https://img.shields.io/github/license/aranlucas/grocery-shopping-mcp)](LICENSE)
@@ -9,7 +9,9 @@ An OAuth-protected MCP server for Kroger/QFC shopping, running as a Cloudflare W
 
 ## Connect a client
 
-Point a remote MCP client with OAuth support at `https://ai-meal-planner-mcp.aranlucas.workers.dev/mcp`. Signing in links your Kroger account. Clients that need a local proxy can run `pnpm dlx mcp-remote <url>`.
+[The hosted service](https://meals.lucasarango.space/) publishes its [OAuth resource](https://meals.lucasarango.space/.well-known/oauth-protected-resource/mcp). Use the same hostname for discovery and sign-in.
+
+Point a remote MCP client with OAuth support at `https://meals.lucasarango.space/mcp`. Signing in links your Kroger account. Clients that need a local proxy can run `pnpm dlx mcp-remote <url>`.
 
 Prices are estimates, and product data can be up to 10 minutes old. Weekly-ad prices can be older and may need a digital coupon or a minimum quantity. Confirm store, fulfillment, availability and price in Kroger before checkout.
 
