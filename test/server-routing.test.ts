@@ -168,3 +168,28 @@ describe("Worker HTTP routing", () => {
     expect(await response.json()).toEqual({ error: "service_unavailable" });
   });
 });
+
+it("advertises the production alias without rewriting the configured audience", async () => {
+  const alias = "https://meals.lucasarango.space";
+
+  const bindings = {
+    ...env,
+    MCP_RESOURCE_URL: "https://ai-meal-planner-mcp.aranlucas.workers.dev/mcp",
+  };
+
+  const response = await app.request(
+    alias + "/.well-known/oauth-protected-resource/mcp",
+    {},
+    bindings,
+  );
+
+  expect(await response.json()).toMatchObject({ resource: alias + "/mcp" });
+
+  const challenge = await app.request(
+    alias + "/mcp",
+    { method: "POST", headers: { Host: "meals.lucasarango.space" } },
+    bindings,
+  );
+
+  expect(challenge.headers.get("WWW-Authenticate")).toContain(alias);
+});
