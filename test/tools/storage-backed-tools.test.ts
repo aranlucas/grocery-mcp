@@ -4,7 +4,7 @@ import type { PromisePort } from "@test/promise-ports.js";
 import type { ShoppingStore } from "@/utils/shopping-store.js";
 
 import { appPayloadSchemas } from "@/app-results.js";
-import { registerCartTools as registerCartToolsImpl } from "@/tools/cart.js";
+import { registerCartTools } from "@/tools/cart.js";
 import { registerShoppingListTools as registerShoppingListToolsImpl } from "@/tools/shopping-list.js";
 import { buildWeeklyDealsCacheKey } from "@/services/weekly-deals/cache.js";
 import { parseToolPayload } from "@test/app-payload.js";
@@ -20,10 +20,6 @@ import {
 } from "@test/tools/tool-test-harness.js";
 
 type TestContext = ReturnType<typeof makeContext>;
-
-function registerCartTools(fixture: TestContext) {
-  registerCartToolsImpl(fixture.server, fixture);
-}
 
 function registerShoppingListTools(fixture: TestContext) {
   registerShoppingListToolsImpl(fixture.server, fixture);
@@ -188,7 +184,7 @@ describe("storage-backed tools", () => {
       });
 
       expect(result.isError).toBe(false);
-      expect(result.text).not.toContain("on sale");
+      expect(result.text).not.toContain("related ad: ");
     });
   });
 
@@ -224,19 +220,13 @@ describe("storage-backed tools", () => {
 
         return id === gatewayListId ? savedList : null;
       },
-      // This test only covers create-then-look-up, so the editing operations
-      // fail loudly rather than pretending to succeed.
+      // This test only covers create-then-look-up, so the editing operation
+      // fails loudly rather than pretending to succeed.
       list: async () => {
         throw new Error("shoppingList.list not used by this test");
       },
-      addItems: async () => {
-        throw new Error("shoppingList.addItems not used by this test");
-      },
-      updateItem: async () => {
-        throw new Error("shoppingList.updateItem not used by this test");
-      },
-      removeItem: async () => {
-        throw new Error("shoppingList.removeItem not used by this test");
+      edit: async () => {
+        throw new Error("shoppingList.edit not used by this test");
       },
       delete: async () => {
         throw new Error("shoppingList.delete not used by this test");
@@ -246,7 +236,7 @@ describe("storage-backed tools", () => {
     const ctx = makeCartContext(storage, 204, makeProductService({ "0001111042578": "Milk" }));
 
     registerShoppingListTools(ctx);
-    registerCartTools(ctx);
+    registerCartTools(ctx.server, ctx);
 
     const created = await getCapturedHandler("create_shopping_list")({
       name: "Dinner",

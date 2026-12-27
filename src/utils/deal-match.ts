@@ -13,13 +13,31 @@ export type Deal = NormalizedWeeklyDeal;
 
 const OVERLAP_THRESHOLD = 0.6;
 
+const ES_PLURAL_FOODS = /(?:tomato|potato|mango|avocado)es$/;
+
+/** Folds plurals to one form: berries and berry, tomatoes and tomato, breasts and breast. */
+function singular(word: string): string {
+  if (ES_PLURAL_FOODS.test(word)) {
+    return word.slice(0, -2);
+  }
+
+  const stem = word.length > 3 && word.endsWith("s") ? word.slice(0, -1) : word;
+
+  // "berries" and "berry" meet at "berry"; "cookies" and "cookie" at "cooky".
+  if (stem.length > 3 && stem.endsWith("ie")) {
+    return `${stem.slice(0, -2)}y`;
+  }
+
+  return stem;
+}
+
 function normalizeTokens(text: string): string[] {
   return text
     .toLowerCase()
     .replaceAll(/[^a-z0-9\s]/g, " ")
     .split(/\s+/)
     .filter(Boolean)
-    .map((word) => (word.length > 3 && word.endsWith("s") ? word.slice(0, -1) : word));
+    .map(singular);
 }
 
 export function findDealForItem(itemName: string, deals: Deal[]): Deal | undefined {
@@ -41,9 +59,8 @@ export function findDealForItem(itemName: string, deals: Deal[]): Deal | undefin
     const matchedCount = itemTokens.filter((token) => dealTokens.has(token)).length;
 
     const ratio = matchedCount / itemTokens.length;
-    const allMatch = matchedCount === itemTokens.length;
 
-    if (!allMatch && ratio < OVERLAP_THRESHOLD) {
+    if (ratio < OVERLAP_THRESHOLD) {
       continue;
     }
 

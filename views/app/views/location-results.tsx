@@ -4,18 +4,20 @@ import {
   type AppData,
   type LocationData,
   type StoreResultsContent,
-  callTool,
+  callForOptionalView,
   openExternalLink,
-  parseToolResult,
 } from "../../shared/types.js";
 import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps/react";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
+
+import { useRowAction } from "../../shared/hooks.js";
 
 import { ActionButton, Badge, DisplayModeToggle, SectionHeader } from "../../shared/components.js";
 import { PreferredStoreButton } from "../location-actions.js";
 import { Button } from "../../shared/ui/button";
 import { EmptyState } from "../../shared/status.js";
+import { MapPinGlyph, PhoneGlyph, StorefrontGlyph } from "../../shared/glyphs.js";
 
 type LocationCardProps = {
   location: LocationData;
@@ -32,42 +34,16 @@ type LocationResultsViewProps = {
   hostContext?: McpUiHostContext;
 };
 
-const EMPTY_LOCATIONS_ICON = (
-  <svg
-    aria-hidden="true"
-    className="size-5"
-    fill="none"
-    viewBox="0 0 24 24"
-    strokeWidth={1.5}
-    stroke="currentColor"
-  >
-    <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1 1 15 0Z"
-    />
-  </svg>
-);
+const EMPTY_LOCATIONS_ICON = <MapPinGlyph className="size-5" />;
 
 function LocationCard({ location, canCallTools, app, onViewDetails }: LocationCardProps) {
   const id = location.locationId ?? "";
 
-  const [detailState, setDetailState] = useState<"idle" | "loading" | "done" | "error">("idle");
-
   const mapsUrl = locationToMapsUrl(location);
 
-  const handleViewDetails = useCallback(async () => {
-    setDetailState("loading");
+  const viewDetails = useCallback(() => onViewDetails(id), [id, onViewDetails]);
 
-    try {
-      await onViewDetails(id);
-      setDetailState("idle");
-    } catch {
-      setDetailState("error");
-      setTimeout(() => setDetailState("idle"), 2000);
-    }
-  }, [id, onViewDetails]);
+  const [detailState, handleViewDetails] = useRowAction(viewDetails, "idle");
 
   const handleOpenMaps = useCallback(() => {
     if (mapsUrl) {
@@ -79,20 +55,7 @@ function LocationCard({ location, canCallTools, app, onViewDetails }: LocationCa
     <div className="rounded-lg border border-border bg-card p-3 transition duration-150 hover:border-primary/20 hover:shadow-sm">
       <div className="mbe-2 flex items-start gap-2">
         <div className="flex size-7 shrink-0 items-center justify-center rounded bg-gray-100 text-gray-500">
-          <svg
-            aria-hidden="true"
-            className="size-4"
-            fill="none"
-            viewBox="0 0 24 24"
-            strokeWidth={1.5}
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M13.5 21v-7.5a.75.75 0 0 1 .75-.75h3a.75.75 0 0 1 .75.75V21m-4.5 0H2.36m11.14 0H18m0 0h3.64m-1.39 0V9.349M3.75 21V9.349m0 0a3.001 3.001 0 0 0 3.75-.615A2.993 2.993 0 0 0 9.75 9.75c.896 0 1.7-.393 2.25-1.016a2.993 2.993 0 0 0 2.25 1.016c.896 0 1.7-.393 2.25-1.015a3.001 3.001 0 0 0 3.75.614m-16.5 0a3.004 3.004 0 0 1-.621-4.72l1.189-1.19A1.5 1.5 0 0 1 5.378 3h13.243a1.5 1.5 0 0 1 1.06.44l1.19 1.189a3 3 0 0 1-.621 4.72M6.75 18h3.75a.75.75 0 0 0 .75-.75V13.5a.75.75 0 0 0-.75-.75H6.75a.75.75 0 0 0-.75.75v3.75c0 .414.336.75.75.75Z"
-            />
-          </svg>
+          <StorefrontGlyph className="size-4" />
         </div>
         <div className="min-w-0">
           <div className="text-sm leading-snug font-medium text-gray-900">
@@ -110,25 +73,7 @@ function LocationCard({ location, canCallTools, app, onViewDetails }: LocationCa
 
       {location.address && (
         <div className="mbe-1 flex items-start gap-1 text-xs text-gray-500">
-          <svg
-            aria-hidden="true"
-            className="mbs-0.5 size-3 shrink-0 text-gray-400"
-            fill="none"
-            viewBox="0 0 24 24"
-            strokeWidth={2}
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"
-            />
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1 1 15 0Z"
-            />
-          </svg>
+          <MapPinGlyph className="mbs-0.5 size-3 shrink-0 text-gray-400" strokeWidth={2} />
           <span className="min-w-0 flex-1">
             {location.address.addressLine1}, {location.address.city}, {location.address.state}{" "}
             {location.address.zipCode}
@@ -149,20 +94,7 @@ function LocationCard({ location, canCallTools, app, onViewDetails }: LocationCa
       )}
       {location.phone && (
         <div className="mbe-1.5 flex items-center gap-1 text-xs text-gray-500">
-          <svg
-            aria-hidden="true"
-            className="size-3 shrink-0 text-gray-400"
-            fill="none"
-            viewBox="0 0 24 24"
-            strokeWidth={2}
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 0 0 2.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 0 1-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 0 0-1.091-.852H4.5A2.25 2.25 0 0 0 2.25 4.5v2.25Z"
-            />
-          </svg>
+          <PhoneGlyph className="size-3 shrink-0 text-gray-400" strokeWidth={2} />
           {location.phone}
         </div>
       )}
@@ -221,16 +153,11 @@ function StoreLocations({
 
   const handleViewDetails = useCallback(
     async (id: string) => {
-      const result = await callTool(app, {
-        name: "search_stores",
-        arguments: { storeId: id },
-      });
-
-      if (result?.isError) {
-        throw new Error("Failed to load details");
-      }
-
-      const parsed = parseToolResult(result);
+      const parsed = await callForOptionalView(
+        app,
+        { name: "search_stores", arguments: { storeId: id } },
+        "Failed to load details",
+      );
 
       if (parsed) {
         setData(parsed);

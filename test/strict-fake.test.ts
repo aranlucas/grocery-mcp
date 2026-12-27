@@ -58,9 +58,7 @@ describe("strict runtime fakes", () => {
   });
 });
 
-it("requires an explicit ordinary-data contract before allowing Promise assimilation", async () => {
-  const data = strictFake<Counter>({ count: 2 }, { nonThenable: true });
-  expect(await Promise.resolve(data)).toBe(data);
+it("fails closed when Promise assimilation probes a missing then member", async () => {
   const missingPromise = strictFake<Promise<number>>({});
   await expect(Promise.resolve(missingPromise)).rejects.toThrow("Unimplemented fake member: then");
 });

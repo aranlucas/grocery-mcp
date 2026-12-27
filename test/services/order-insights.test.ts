@@ -147,4 +147,20 @@ describe("order history insights", () => {
       ]);
     });
   });
+
+  describe("repeated lines in one order", () => {
+    it("counts an item once per order", () => {
+      const DAY = 24 * 60 * 60 * 1000;
+      const now = Date.parse("2026-07-02T00:00:00Z");
+
+      const order: OrderRecord = {
+        orderId: "o1",
+        items: [1, 2, 3].map(() => ({ productName: "Yogurt", quantity: 1 })),
+        totalItems: 3,
+        placedAt: new Date(now - DAY).toISOString(),
+      };
+
+      expect(computeRestockSuggestions([order], now)).toEqual([]);
+    });
+  });
 });

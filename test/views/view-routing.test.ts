@@ -3,20 +3,6 @@ import { describe, expect, it } from "vitest";
 import { appPayloadSchemas, appResult, parseAppResult } from "@/app-results.js";
 
 describe("MCP App view routing", () => {
-  it("routes from namespaced result metadata without exposing _view on the wire", () => {
-    const result = parseAppResult({
-      content: [],
-      _meta: { "dev.aranlucas/view": "search_products" },
-      structuredContent: { results: [], totalProducts: 0 },
-    });
-
-    expect(result).toEqual({
-      view: "search_products",
-      results: [],
-      totalProducts: 0,
-    });
-  });
-
   it("does not accept the removed structuredContent _view convention", () => {
     expect(
       parseAppResult({

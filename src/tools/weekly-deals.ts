@@ -1,4 +1,3 @@
-import { CoercedNumber } from "../utils/schema.js";
 import { registerEffectAppTool } from "../utils/effect-mcp.js";
 import type { McpRegistration } from "../utils/effect-mcp.js";
 import { Schema, Effect } from "effect";
@@ -15,8 +14,10 @@ import {
 import { selectDeals } from "../services/weekly-deals/paging.js";
 import { DEAL_CATEGORIES } from "../utils/deal-category.js";
 import { formatWeeklyDealsMarkdown, RETAILER_TEXT_NOTICE } from "../utils/format-response.js";
+import { offsetSchema, pageNote } from "../utils/paging.js";
 import { APP_VIEW_URI } from "../utils/view-resource.js";
 import { storeIdSchema } from "../domain/shopping-schemas.js";
+import { wholeNumber } from "./schemas.js";
 
 const getWeeklyDealsInputSchema = Schema.Struct({
   storeId: Schema.optional(storeIdSchema).pipe(
@@ -27,19 +28,10 @@ const getWeeklyDealsInputSchema = Schema.Struct({
   category: Schema.optional(Schema.Literals(DEAL_CATEGORIES)).pipe(
     Schema.annotateEncoded({ description: "Only deals in this department" }),
   ),
-  limit: CoercedNumber.check(Schema.isInt())
-    .check(Schema.isGreaterThanOrEqualTo(1))
-    .check(Schema.isLessThanOrEqualTo(50))
+  limit: wholeNumber(50)
     .pipe(Schema.withDecodingDefaultType(Effect.sync(() => 15)))
     .pipe(Schema.annotateEncoded({ description: "Number of deals per page (1-50)" })),
-  offset: CoercedNumber.check(Schema.isInt())
-    .check(Schema.isGreaterThanOrEqualTo(0))
-    .pipe(Schema.withDecodingDefaultType(Effect.sync(() => 0)))
-    .pipe(
-      Schema.annotateEncoded({
-        description: "Deals to skip; pass the nextOffset from the previous page",
-      }),
-    ),
+  offset: offsetSchema("Deals to skip; pass the nextOffset from the previous page"),
 });
 
 export type WeeklyDealsToolDependencies = {
@@ -81,18 +73,6 @@ export function registerWeeklyDealsTools(
   );
 }
 
-function formatDealsPage(shown: number, total: number, nextOffset?: number) {
-  if (nextOffset !== undefined) {
-    return `\nShowing ${shown} of ${total} deals. More: nextOffset=${nextOffset}`;
-  }
-
-  if (shown === 0 && total > 0) {
-    return `\nNo more deals; there are ${total}.`;
-  }
-
-  return shown === total ? "" : `\nShowing the last ${shown} of ${total} deals.`;
-}
-
 export function formatWeeklyDealsToolResponse(
   result: QfcDealsApiResponse,
   cacheState: "miss" | "fresh" | "stale",
@@ -124,15 +104,25 @@ export function formatWeeklyDealsToolResponse(
     content: [
       {
         type: "text" as const,
-        text:
-          (deals.length > 0 ? `${RETAILER_TEXT_NOTICE}\n` : "") +
+        text: [
+          ...(deals.length > 0 ? [RETAILER_TEXT_NOTICE] : []),
           formatWeeklyDealsMarkdown(
             deals,
             validFrom,
             validTill,
             formatWeeklyDealWarnings(result.warnings),
-          ) +
-          formatDealsPage(deals.length, selected.total, selected.nextOffset),
+          ),
+          ...pageNote(
+            {
+              rows: deals,
+              offset: page.offset,
+              total: selected.total,
+              nextOffset: selected.nextOffset,
+            },
+            "deals",
+            "nextOffset",
+          ),
+        ].join("\n"),
       },
     ],
     ...appResult("get_weekly_deals", {

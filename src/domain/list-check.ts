@@ -1,3 +1,4 @@
+import type { AppResultPayloads } from "../app-results.js";
 import { formatUnitPrice, isComparableRatio, packageSizeRatio } from "./package-size.js";
 import type { StoredShoppingListItem } from "./shopping.js";
 
@@ -38,43 +39,13 @@ export type StoreProduct = {
   offer?: "requested" | "other" | "none";
 };
 
-export type SwapOption = {
-  upc: string;
-  name: string;
-  size: string;
-  price: number;
-  unitPrice?: string;
-  stock?: "high" | "low";
-  /** Dollars saved at checkout for the item's package count; negative costs more. */
-  saving?: number;
-};
+type CheckPayload = AppResultPayloads["check_shopping_list"];
 
-export type CheckedItem = {
-  id: string;
-  productName: string;
-  upc?: string;
-  quantity: number;
-  notes?: string;
-  status: CheckStatus;
-  /** Missing when Kroger did not report a stock level. */
-  stock?: "high" | "low";
-  savedPrice?: number;
-  currentPrice?: number;
-  size?: string;
-  unitPrice?: string;
-  swaps: SwapOption[];
-  swapNote?: SwapNote;
-};
+export type CheckedItem = CheckPayload["items"][number];
 
-export type CheckTotals = {
-  saved: number;
-  savedCount: number;
-  current: number;
-  currentCount: number;
-  /** Current minus saved, over only the items priced both times. */
-  change: number;
-  changeCount: number;
-};
+export type SwapOption = CheckedItem["swaps"][number];
+
+export type CheckTotals = CheckPayload["totals"];
 
 const MAX_SWAPS = 3;
 

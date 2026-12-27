@@ -4,8 +4,11 @@ import { applyListEdit } from "@/domain/list-edit.js";
 import { cartClient, productClient, locationClient } from "@test/kroger-clients.js";
 
 import { getQfcWeeklyDeals } from "@/services/qfc-weekly-deals.js";
-import { capturingServer } from "@test/capturing-server.js";
+import { capturingServer, type CapturedTool } from "@test/capturing-server.js";
+import type { Props } from "@/utils/request-identity.js";
+import type { TestToolHandler } from "@test/v2-tool-handler.js";
 import { cartOperationStore } from "@test/cart-operation-store.js";
+import type { CartOperationStore } from "@/cart-operations.js";
 
 import type { ProductService } from "@/services/kroger/product-service.js";
 import type { McpRegistration } from "@/utils/effect-mcp.js";
@@ -23,32 +26,15 @@ import type {
   ShoppingListStore,
   ShoppingStore,
 } from "@/utils/shopping-store.js";
-import type { CartStore } from "@/utils/cart-store.js";
 import type {
   EquipmentItem,
   OrderRecord,
   PantryItem,
   PreferredLocation,
   ShoppingList,
-  ShoppingListItem,
 } from "@/domain/shopping.js";
-import { type TestToolHandler as ToolHandler, type TestToolConfig } from "@test/v2-tool-handler.js";
 
-type CreateShoppingListInput = { name: string; items: ShoppingListItem[] };
-
-type AuthContext = {
-  props: {
-    id: string;
-    accessToken: string;
-    tokenExpiresAt: number;
-  };
-};
-
-export type CapturedTool = {
-  name: string;
-  config: TestToolConfig;
-  handler: ToolHandler;
-};
+type AuthContext = { props: Props };
 
 type TestState = {
   authContext: AuthContext | undefined;
@@ -76,8 +62,18 @@ export function resetToolTestHarness() {
   authenticate();
 }
 
+/** A capturing server bound to the shared harness state; `resetToolTestHarness` clears what it captured. */
+export function harnessServer() {
+  return capturingServer(testState.capturedTools, () => testState.authContext);
+}
+
 /** Promise-based shopping data fake; `makeContext` serves it to tools as Effect ports. */
-export type TestStorage = PromisePort<ShoppingStore> & CartStore;
+/** The fake storage also holds the cart-add journal the cart tool reads. */
+export interface CartJournalStorage {
+  operations: CartOperationStore;
+}
+
+export type TestStorage = PromisePort<ShoppingStore> & CartJournalStorage;
 
 export function makeStorage(overrides: Partial<TestStorage> = {}): TestStorage {
   const pantryItems: PantryItem[] = [];
@@ -134,9 +130,6 @@ export function makeStorage(overrides: Partial<TestStorage> = {}): TestStorage {
 
         return pantryItems;
       },
-      clear: async () => {
-        pantryItems.length = 0;
-      },
       getAll: async () => pantryItems,
       consume: async (items) => {
         for (const removal of items) {
@@ -177,9 +170,6 @@ export function makeStorage(overrides: Partial<TestStorage> = {}): TestStorage {
 
         return equipmentItems;
       },
-      clear: async () => {
-        equipmentItems.length = 0;
-      },
       getAll: async () => equipmentItems,
     },
     orderHistory: {
@@ -188,11 +178,10 @@ export function makeStorage(overrides: Partial<TestStorage> = {}): TestStorage {
 
         return { record: order, created: true };
       },
-      getAll: async () => orders,
       getRecent: async (limit = 10) => orders.slice(0, limit),
     },
     shoppingList: {
-      create: async ({ name, items }: CreateShoppingListInput) => {
+      create: async ({ name, items }) => {
         const now = new Date().toISOString();
 
         const record: ShoppingList = {
@@ -234,32 +223,6 @@ export function makeStorage(overrides: Partial<TestStorage> = {}): TestStorage {
         list.version = result.list.version;
 
         return result;
-      },
-      addItems: async (id, items) => {
-        const stored = items.map((item) => ({
-          ...item,
-          id: crypto.randomUUID(),
-          checked: false,
-        }));
-
-        requireList(id).items.push(...stored);
-
-        return stored;
-      },
-      updateItem: async (listId, itemId, patch) => {
-        const item = requireList(listId).items.find((candidate) => candidate.id === itemId);
-
-        if (!item) {
-          throw new Error(`Missing item ${itemId}`);
-        }
-
-        Object.assign(item, patch);
-
-        return item;
-      },
-      removeItem: async (listId, itemId) => {
-        const list = requireList(listId);
-        list.items = list.items.filter((item) => item.id !== itemId);
       },
       delete: async (listId) => {
         const index = createdLists.findIndex((list) => list.id === listId);
@@ -318,7 +281,7 @@ export type ToolTestContext = {
   >;
   storage: TestStorage;
   updateInventory: ShoppingStore["updateInventory"];
-  carts: CartStore;
+  carts: CartOperationStore;
   preferredLocation: PreferredLocationStore;
   pantry: PantryStore;
   equipment: EquipmentStore;
@@ -333,10 +296,8 @@ export type ToolTestContext = {
 
 /** Shared fixture for integration-style tool tests; each registrar picks its own inputs. */
 export function makeContext(storage = makeStorage(), productService = makeProductService()) {
-  const server = capturingServer(testState.capturedTools, () => testState.authContext);
-
   const context: ToolTestContext = {
-    server,
+    server: harnessServer(),
     cartClient: cartClient(async () => new Response(null, { status: 204 })),
     productClient: productClient(async () => Response.json({ data: [] })),
     locationClient: locationClient(async () => {
@@ -350,7 +311,7 @@ export function makeContext(storage = makeStorage(), productService = makeProduc
       }).updateInventory;
     },
     get carts() {
-      return context.storage;
+      return context.storage.operations;
     },
     get preferredLocation() {
       return fromPromises<PreferredLocationStore>(context.storage.preferredLocation);
@@ -396,14 +357,8 @@ export function makeCartContext(
   return context;
 }
 
-export function getCapturedHandler(name: string): ToolHandler {
-  const tool = testState.capturedTools.find((captured) => captured.name === name);
-
-  if (!tool) {
-    throw new Error(`Tool ${name} was not captured`);
-  }
-
-  return tool.handler;
+export function getCapturedHandler(name: string): TestToolHandler {
+  return getCapturedTool(name).handler;
 }
 
 export function getCapturedTool(name: string): CapturedTool {

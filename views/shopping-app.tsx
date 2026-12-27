@@ -49,9 +49,10 @@ export function ShoppingApp() {
         setReceivingInput(true);
       };
 
+      // The complete input has arrived and the tool is running; show its own loading state.
       createdApp.ontoolinput = () => {
         setToolResult(null);
-        setReceivingInput(false);
+        setReceivingInput(true);
       };
 
       createdApp.ontoolresult = (result) => {

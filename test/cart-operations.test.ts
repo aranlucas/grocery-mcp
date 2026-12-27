@@ -78,20 +78,15 @@ describe("cart operation journal", () => {
 
   it("does not let an old rejected attempt clear a newer claim", async () => {
     const journal = cartOperationStore();
-    const first = await journal.begin("list:one", "milk");
-
-    if (first.status !== "started") {
-      throw new Error("Missing owner");
-    }
-
-    await journal.reject("list:one", first.attempt);
+    const first = await startedAttempt(journal.begin("list:one", "milk"));
+    await journal.reject("list:one", first);
     const second = await journal.begin("list:one", "milk");
     expect(second.status).toBe("started");
-    await journal.reject("list:one", first.attempt);
+    await journal.reject("list:one", first);
     expect(await journal.begin("list:one", "milk")).toMatchObject({
       status: "pending",
     });
-    expect(await journal.complete("list:one", first.attempt)).toBe(false);
+    expect(await journal.complete("list:one", first)).toBe(false);
   });
 
   it("keeps a receipt per list version, ignoring edits that leave the cart items unchanged", async () => {

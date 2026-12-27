@@ -1,8 +1,10 @@
 import { Effect, Result } from "effect";
-import { productClientWith, type ProductRequest } from "@test/kroger-clients.js";
+import {
+  productClientWith as stubProductClient,
+  type ProductRequest,
+} from "@test/kroger-clients.js";
 import { describe, expect, it, vi } from "vitest";
 
-import type { KrogerClients } from "@/services/kroger/client.js";
 import type { AppError } from "@/errors.js";
 
 import type { components as ProductComponents } from "@/services/kroger/product.js";
@@ -12,10 +14,6 @@ import { ProductService } from "@/services/kroger/product-service.js";
 type SearchProgress = [number, number];
 
 type Product = ProductComponents["schemas"]["products.productModel"];
-
-function stubProductClient(get: ProductRequest): KrogerClients["productClient"] {
-  return productClientWith(get);
-}
 
 function makeProduct(overrides: Partial<Product> = {}): Product {
   return {

@@ -8,12 +8,7 @@ import {
   type BatchQuery,
 } from "../db/effect-d1.js";
 
-import type {
-  EquipmentItem,
-  PantryItem,
-  ShoppingList,
-  ShoppingListItemPatch,
-} from "../domain/shopping.js";
+import type { EquipmentItem, PantryItem, ShoppingList } from "../domain/shopping.js";
 import type { InventoryChanges, ShoppingStore } from "./shopping-store.js";
 
 import {
@@ -132,18 +127,20 @@ export function createD1ShoppingStore(db: ShoppingDatabase, userId: string): Sho
       );
     });
 
+  const pantryRow = (item: InventoryChanges["addPantry"][number]) => ({
+    userId,
+    nameKey: nameKey(item.productName),
+    productName: item.productName,
+    quantity: item.quantity,
+    addedAt: item.addedAt,
+    expiresAt: item.expiresAt ?? null,
+  });
+
   const addPantry = (entries: InventoryChanges["addPantry"]) =>
     entries.map((item) =>
       db
         .insert(pantryItems)
-        .values({
-          userId,
-          nameKey: nameKey(item.productName),
-          productName: item.productName,
-          quantity: item.quantity,
-          addedAt: item.addedAt,
-          expiresAt: item.expiresAt ?? null,
-        })
+        .values(pantryRow(item))
         .onConflictDoUpdate({
           target: [pantryItems.userId, pantryItems.nameKey],
           set: {
@@ -168,14 +165,7 @@ export function createD1ShoppingStore(db: ShoppingDatabase, userId: string): Sho
             )
         : db
             .insert(pantryItems)
-            .values({
-              userId,
-              nameKey: nameKey(item.productName),
-              productName: item.productName,
-              quantity: item.quantity,
-              addedAt: item.addedAt,
-              expiresAt: item.expiresAt ?? null,
-            })
+            .values(pantryRow(item))
             .onConflictDoUpdate({
               target: [pantryItems.userId, pantryItems.nameKey],
               set: {
@@ -392,26 +382,18 @@ export function createD1ShoppingStore(db: ShoppingDatabase, userId: string): Sho
       set: (location) =>
         d1Query(
           Effect.gen(function* () {
+            const row = {
+              locationId: location.locationId,
+              locationName: location.locationName,
+              address: location.address,
+              chain: location.chain,
+              setAt: location.setAt,
+            };
+
             yield* db
               .insert(preferredStores)
-              .values({
-                userId,
-                locationId: location.locationId,
-                locationName: location.locationName,
-                address: location.address,
-                chain: location.chain,
-                setAt: location.setAt,
-              })
-              .onConflictDoUpdate({
-                target: preferredStores.userId,
-                set: {
-                  locationId: location.locationId,
-                  locationName: location.locationName,
-                  address: location.address,
-                  chain: location.chain,
-                  setAt: location.setAt,
-                },
-              })
+              .values({ userId, ...row })
+              .onConflictDoUpdate({ target: preferredStores.userId, set: row })
               .run();
           }),
         ),
@@ -454,12 +436,6 @@ export function createD1ShoppingStore(db: ShoppingDatabase, userId: string): Sho
             return toPantryItems(yield* writeThenRead(db, writes, pantryItems, pantryOwner));
           }),
         ),
-      clear: () =>
-        d1Query(
-          Effect.gen(function* () {
-            yield* db.delete(pantryItems).where(eq(pantryItems.userId, userId)).run();
-          }),
-        ),
     },
     equipment: {
       getAll: () => d1Query(getEquipment()),
@@ -483,12 +459,6 @@ export function createD1ShoppingStore(db: ShoppingDatabase, userId: string): Sho
             return toEquipmentItems(
               yield* writeThenRead(db, writes, equipmentItems, equipmentOwner),
             );
-          }),
-        ),
-      clear: () =>
-        d1Query(
-          Effect.gen(function* () {
-            yield* db.delete(equipmentItems).where(eq(equipmentItems.userId, userId)).run();
           }),
         ),
     },
@@ -582,24 +552,6 @@ export function createD1ShoppingStore(db: ShoppingDatabase, userId: string): Sho
           }),
         ),
       edit: (listId, edit) => d1Query(editList(listId, edit)),
-      addItems: (listId, add) =>
-        d1Query(
-          Effect.gen(function* () {
-            return (yield* editList(listId, { add })).added;
-          }),
-        ),
-      updateItem: (listId, itemId, patch: ShoppingListItemPatch) =>
-        d1Query(
-          Effect.gen(function* () {
-            return (yield* editList(listId, { change: [{ itemId, ...patch }] })).changed[0];
-          }),
-        ),
-      removeItem: (listId, itemId) =>
-        d1Query(
-          Effect.gen(function* () {
-            yield* editList(listId, { remove: [itemId] });
-          }),
-        ),
       delete: (listId) =>
         d1Query(
           Effect.gen(function* () {
@@ -622,7 +574,6 @@ export function createD1ShoppingStore(db: ShoppingDatabase, userId: string): Sho
         ),
     },
     orderHistory: {
-      getAll: () => d1Query(getOrders(50)),
       getRecent: (limit = 10) => d1Query(getOrders(limit)),
       add: (order) =>
         d1Query(

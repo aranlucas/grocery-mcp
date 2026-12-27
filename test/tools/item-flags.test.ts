@@ -1,12 +1,11 @@
 import { Effect } from "effect";
 import { memoryKv } from "@test/memory-kv.js";
+import { makeCacheEntry, makeDealsResponse } from "@test/weekly-deals-fixtures.js";
 import { fromPromises } from "@test/promise-ports.js";
 import { describe, expect, it } from "vitest";
 
-import type { QfcDealsApiResponse } from "@/services/qfc-weekly-deals.js";
 import type { WeeklyDealsCache } from "@/services/weekly-deals/cache.js";
 import { createWeeklyDealsCache, buildWeeklyDealsCacheKey } from "@/services/weekly-deals/cache.js";
-import type { WeeklyDealsCacheEntry } from "@/services/weekly-deals/schema.js";
 import type { PantryItem } from "@/domain/shopping.js";
 import type { PantryStore } from "@/utils/shopping-store.js";
 
@@ -27,39 +26,11 @@ function makePantryItem(overrides: Partial<PantryItem> = {}): PantryItem {
   };
 }
 
-function makeDealsResponse(overrides: Partial<QfcDealsApiResponse> = {}): QfcDealsApiResponse {
-  return {
-    sourceMode: "print_fallback",
-    locationId: "70500847",
-    divisionCode: "705",
-    warnings: [],
-    deals: [],
-    ...overrides,
-  };
-}
-
-function makeCacheEntry(overrides: Partial<WeeklyDealsCacheEntry> = {}): WeeklyDealsCacheEntry {
-  const now = Date.now();
-
-  return {
-    version: 3,
-    createdAt: now,
-    freshUntil: now + 60_000,
-    staleUntil: now + 120_000,
-    data: makeDealsResponse(),
-    ...overrides,
-  };
-}
-
 function makeCacheContext(store: Map<string, string> | null): WeeklyDealsCache {
   const kv = store ? memoryKv(store) : null;
 
   return createWeeklyDealsCache(kv);
 }
-
-// ---------------------------------------------------------------------------
-// pantryFlagLabel
-// ---------------------------------------------------------------------------
 
 describe("pantryFlagLabel", () => {
   it("matches when the pantry item name contains the requested name", () => {
@@ -82,10 +53,6 @@ describe("pantryFlagLabel", () => {
     expect(pantryFlagLabel("milk", pantry)).toBeUndefined();
   });
 });
-
-// ---------------------------------------------------------------------------
-// dealFlagLabel
-// ---------------------------------------------------------------------------
 
 describe("dealFlagLabel", () => {
   it("names the ad item with its price, so a loose match is not read as this product's price", () => {
@@ -120,10 +87,6 @@ describe("dealFlagLabel", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// itemFlagLabels
-// ---------------------------------------------------------------------------
-
 describe("itemFlagLabels", () => {
   it("returns only the pantry and deal labels that apply", () => {
     const pantry = [makePantryItem({ productName: "Whole Milk" })];
@@ -144,10 +107,6 @@ describe("itemFlagLabels", () => {
     expect(itemFlagLabels("bread", pantry, deals)).toEqual([]);
   });
 });
-
-// ---------------------------------------------------------------------------
-// getPantryForFlags
-// ---------------------------------------------------------------------------
 
 describe("getPantryForFlags", () => {
   it("returns the pantry list on success", async () => {
@@ -175,10 +134,6 @@ describe("getPantryForFlags", () => {
     ).toEqual([]);
   });
 });
-
-// ---------------------------------------------------------------------------
-// getDealsForFlags
-// ---------------------------------------------------------------------------
 
 describe("getDealsForFlags", () => {
   it("returns deals from a fresh cache entry", async () => {
@@ -277,5 +232,12 @@ describe("getDealsForFlags", () => {
   it("returns an empty list when there is no USER_DATA_KV binding", async () => {
     const cache = makeCacheContext(null);
     expect(await Effect.runPromise(getDealsForFlags(cache, "70500847"))).toEqual([]);
+  });
+});
+
+describe("pantryFlagLabel whole words", () => {
+  it("does not match a name that only appears inside another word", () => {
+    const pantry = [makePantryItem({ productName: "Ham" })];
+    expect(pantryFlagLabel("Graham crackers", pantry)).toBeUndefined();
   });
 });

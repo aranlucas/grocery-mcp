@@ -1,20 +1,14 @@
 allowBuilds:
   "@modelcontextprotocol/ext-apps": true
-  "@mongodb-js/zstd": true
-  core-js-pure: true
   esbuild: true
-  node-liblzma: true
   sharp: true
   workerd: true
-  "@sentry/cli": false
 
 minimumReleaseAge: 0
 
 overrides:
   "ws@>=8.0.0 <8.23.2": "^8.23.2"
-  "@ai-sdk/provider-utils@>=4.0.0 <4.0.33": "4.0.33"
   "undici@>=7.0.0 <7.30.1": "^7.30.1"
-  "@esbuild-kit/core-utils>esbuild": "0.25.0"
 
 permissions:
   e2e:

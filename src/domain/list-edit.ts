@@ -165,13 +165,23 @@ export function applyListEdit(list: ShoppingList, edit: ListEdit) {
     }
 
     // Repeating a saved change, such as a retry after a lost reply, is not a conflict.
+    // An earlier entry for this item in the same edit already made it current.
     if (!sameItem(current, updated)) {
-      requireCurrent(`itemId=${itemId}`, current.changedInVersion ?? 0);
+      if (current.changedInVersion !== version) {
+        requireCurrent(`itemId=${itemId}`, current.changedInVersion ?? 0);
+      }
+
       updated.changedInVersion = version;
     }
 
     items[index] = updated;
-    changed.push(updated);
+    const earlier = changed.findIndex((row) => row.id === itemId);
+
+    if (earlier === -1) {
+      changed.push(updated);
+    } else {
+      changed[earlier] = updated;
+    }
   }
 
   const added = newListItems(edit.add ?? []);

@@ -3,7 +3,7 @@ import type { CartState } from "../app/cart-action.js";
 import { useCartAction } from "../app/use-cart-action.js";
 import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps/react";
 
-import { useCallback, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, MouseEvent, ReactNode } from "react";
 
 import { loadShoppingLists } from "../app/tool-calls.js";
@@ -11,7 +11,9 @@ import { loadShoppingLists } from "../app/tool-calls.js";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card, CardContent } from "./ui/card";
+import { Spinner } from "./ui/spinner";
 import { ImageOffIcon, MapPinIcon } from "lucide-react";
+import { CartGlyph } from "./glyphs.js";
 
 type SectionHeaderProps = {
   title: string;
@@ -49,11 +51,6 @@ type HostLinkProps = {
   app: ShoppingAppClient | null;
   href: string;
   children: ReactNode;
-};
-
-type CheckCartButtonProps = {
-  app: ShoppingAppClient | null;
-  label?: string;
 };
 
 type CartButtonProps = {
@@ -96,15 +93,7 @@ type ProductCardProps = {
 
 export { Badge };
 
-const CART_ICON = (
-  <svg aria-hidden="true" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 0 0-3 3h15.75m-12.75-3h11.218c1.121-2.3 2.1-4.684 2.924-7.138a60.114 60.114 0 0 0-16.536-1.84M7.5 14.25 5.106 5.272M6 20.25a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Zm12.75 0a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Z"
-    />
-  </svg>
-);
+const CART_ICON = <CartGlyph strokeWidth={2} />;
 
 const PLUS_ICON = (
   <svg aria-hidden="true" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
@@ -288,28 +277,7 @@ export function ActionButton({
       onClick={handleClick}
     >
       {icon && state === "idle" && <span className="size-3 shrink-0">{icon}</span>}
-      {state === "loading" && (
-        <svg
-          aria-hidden="true"
-          className="size-3 shrink-0 animate-spin"
-          viewBox="0 0 24 24"
-          fill="none"
-        >
-          <circle
-            className="opacity-25"
-            cx="12"
-            cy="12"
-            r="10"
-            stroke="currentColor"
-            strokeWidth="4"
-          />
-          <path
-            className="opacity-75"
-            fill="currentColor"
-            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-          />
-        </svg>
-      )}
+      {state === "loading" && <Spinner aria-hidden="true" className="size-3 shrink-0" />}
       <span aria-live="polite" className={iconOnly ? "sr-only" : undefined}>
         {label}
       </span>
@@ -358,10 +326,10 @@ export function ExternalLink({ app, href, children }: HostLinkProps) {
   );
 }
 
-export function CartCheckLink({ app, label = "Check Kroger cart" }: CheckCartButtonProps) {
+export function CartCheckLink({ app }: Pick<HostLinkProps, "app">) {
   return (
     <ExternalLink app={app} href="https://www.kroger.com/cart">
-      {label}
+      Check Kroger cart
     </ExternalLink>
   );
 }
@@ -391,20 +359,10 @@ export function CartActionControl({
     );
   }
 
-  if (state.status === "check_list") {
+  if (state.status === "check_list" || state.status === "conflict") {
     return (
       <div>
-        <p role="alert" className="mbs-2 text-sm text-red-600">
-          {state.message}
-        </p>
-      </div>
-    );
-  }
-
-  if (state.status === "conflict") {
-    return (
-      <div>
-        <CartCheckLink app={app} />
+        {state.status === "conflict" && <CartCheckLink app={app} />}
         <p role="alert" className="mbs-2 text-sm text-red-600">
           {state.message}
         </p>
@@ -479,12 +437,17 @@ function SaveToListControl({ app, product, disabled, onSave }: SaveToListButtonP
 
   const [error, setError] = useState<string | null>(null);
   const selectId = useId();
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  useEffect(() => () => clearTimeout(closeTimer.current), []);
 
   const handleOpen = useCallback(async () => {
+    clearTimeout(closeTimer.current);
     setOpen(true);
     setError(null);
 
-    if (lists !== null) {
+    // After a failed load the lists are empty, so reopening tries again.
+    if (lists !== null && listsState !== "error") {
       return;
     }
 
@@ -497,9 +460,10 @@ function SaveToListControl({ app, product, disabled, onSave }: SaveToListButtonP
       setLists([]);
       setListsState("error");
     }
-  }, [app, lists]);
+  }, [app, lists, listsState]);
 
   const handleClose = useCallback(() => {
+    clearTimeout(closeTimer.current);
     setOpen(false);
     setSaveState("idle");
   }, []);
@@ -521,7 +485,7 @@ function SaveToListControl({ app, product, disabled, onSave }: SaveToListButtonP
         setLists(null);
       }
 
-      setTimeout(() => {
+      closeTimer.current = setTimeout(() => {
         setOpen(false);
         setSaveState("idle");
       }, 1500);

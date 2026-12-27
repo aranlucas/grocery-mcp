@@ -5,7 +5,7 @@ import type { HouseholdStore } from "../utils/d1-household-storage.js";
 import { registerEffectAppTool, type McpRegistration } from "../utils/effect-mcp.js";
 import { getProps } from "../utils/request-identity.js";
 import { storage } from "../utils/result.js";
-import { CoercedNumber } from "../utils/schema.js";
+import { wholeNumber } from "./schemas.js";
 
 const householdIdSchema = Schema.Trim.check(Schema.isMinLength(1));
 
@@ -29,9 +29,6 @@ const inviteCodeSchema = Schema.String.pipe(
     }),
   ),
 );
-
-const wholeNumber = (max: number) =>
-  CoercedNumber.check(Schema.isInt()).check(Schema.isBetween({ minimum: 1, maximum: max }));
 
 const householdChangeSchema = Schema.Union([
   Schema.Struct({ type: Schema.Literal("create"), name: nameSchema, yourName: yourNameSchema }),

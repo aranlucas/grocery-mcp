@@ -1,7 +1,8 @@
 import { Result, Schema } from "effect";
 import { assert, describe, expect, it } from "vitest";
 
-import { modalityEnum, quantitySchema } from "@/tools/schemas.js";
+import { modalityEnum } from "@/tools/schemas.js";
+import { CoercedNumber } from "@/utils/schema.js";
 import { storeIdSchema, upcSchema } from "@/domain/shopping-schemas.js";
 
 describe("upcSchema", () => {
@@ -56,20 +57,6 @@ describe("storeIdSchema", () => {
   });
 });
 
-describe("quantitySchema", () => {
-  it("coerces a numeric string into a number", () => {
-    expect(Schema.decodeUnknownSync(quantitySchema(1, 999))("5")).toBe(5);
-  });
-
-  it("rejects a value below the minimum", () => {
-    expect(Result.isSuccess(Schema.decodeUnknownResult(quantitySchema(1, 10))(0))).toBe(false);
-  });
-
-  it("rejects a value above the maximum", () => {
-    expect(Result.isSuccess(Schema.decodeUnknownResult(quantitySchema(1, 10))(11))).toBe(false);
-  });
-});
-
 describe("modalityEnum", () => {
   it("accepts uppercase PICKUP and DELIVERY", () => {
     expect(Schema.decodeUnknownSync(modalityEnum)("PICKUP")).toBe("PICKUP");
@@ -83,5 +70,15 @@ describe("modalityEnum", () => {
 
   it("rejects an unknown modality value", () => {
     expect(Result.isSuccess(Schema.decodeUnknownResult(modalityEnum)("SHIP"))).toBe(false);
+  });
+});
+
+describe("CoercedNumber", () => {
+  it.each(["", "  "])("rejects blank string %j instead of reading it as 0", (value) => {
+    expect(Result.isSuccess(Schema.decodeUnknownResult(CoercedNumber)(value))).toBe(false);
+  });
+
+  it("still reads numeric strings", () => {
+    expect(Schema.decodeUnknownSync(CoercedNumber)("2.5")).toBe(2.5);
   });
 });

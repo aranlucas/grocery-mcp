@@ -130,7 +130,6 @@ export const validateAccessToken = Effect.fnUntraced(function* (
   return {
     props: authIdentity(issuer, claims.sub),
     clientId,
-    expiresAt: claims.exp,
     scope: claims.scope.split(" "),
   };
 });

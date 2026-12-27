@@ -115,11 +115,9 @@ export function formatShoppingListItemCompact(item: ShoppingListItem): string {
 // ---------------------------------------------------------------------------
 // MARKDOWN: model-facing formatters for small-model reliability.
 //
-// These replace TOON in `content[0].text` for tools whose output an LLM must
-// parse and act on directly (e.g., copying a upc into another tool call).
-// TOON is unfamiliar to small models; plain markdown lines with explicit
-// `key=value` labels for the fields the model must transcribe are more
-// reliable. `structuredContent` is separately projected to the fields used by
+// Plain markdown lines with explicit `key=value` labels for the fields a
+// small model must transcribe (e.g., copying a upc into another tool call).
+// `structuredContent` is separately projected to the fields used by
 // the React views because some hosts also expose it to the model.
 // ---------------------------------------------------------------------------
 
@@ -137,8 +135,8 @@ export function formatProductLine(product: ProductData, options: ProductLineOpti
   if (product.price !== undefined) {
     parts.push(
       product.regularPrice !== undefined
-        ? `$${product.price} (was $${product.regularPrice})`
-        : `$${product.price}`,
+        ? `$${product.price.toFixed(2)} (was $${product.regularPrice.toFixed(2)})`
+        : `$${product.price.toFixed(2)}`,
     );
   }
 

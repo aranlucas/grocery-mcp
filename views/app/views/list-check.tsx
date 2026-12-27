@@ -14,6 +14,7 @@ import { Badge } from "../../shared/ui/badge";
 import { ActionButton, SectionHeader } from "../../shared/components.js";
 import { useResettableState } from "../../shared/hooks.js";
 import { checkShoppingList, openShoppingList, swapShoppingListItem } from "../tool-calls.js";
+import { formatMoney } from "../../../src/domain/list-total.js";
 
 type CheckedItem = ListCheckContent["items"][number];
 
@@ -49,10 +50,6 @@ type CheckedRowProps = {
 type TotalsProps = { totals: CheckTotals; itemCount: number };
 
 type AvailableSummaryProps = { items: CheckedItem[] };
-
-function formatMoney(value: number): string {
-  return `$${value.toFixed(2)}`;
-}
 
 /** The item as it stands after an accepted swap; the saved price stays for the comparison. */
 function withSwap(item: CheckedItem, swap: Swap | undefined): CheckedItem {

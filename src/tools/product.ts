@@ -1,4 +1,4 @@
-import { CoercedNumber, strictStruct } from "../utils/schema.js";
+import { strictStruct } from "../utils/schema.js";
 import { registerEffectAppTool } from "../utils/effect-mcp.js";
 import type { McpRegistration } from "../utils/effect-mcp.js";
 import { Schema, Effect } from "effect";
@@ -16,6 +16,7 @@ import { storage } from "../utils/result.js";
 import type { PreferredLocationStore } from "../utils/shopping-store.js";
 import { APP_VIEW_URI } from "../utils/view-resource.js";
 import { storeIdSchema } from "../domain/shopping-schemas.js";
+import { wholeNumber } from "./schemas.js";
 
 const NO_STORE_NOTICE =
   "No preferred store is set, so prices and availability are not for a specific store, and cart adds will fail. Use search_stores and set_preferred_store first when the user wants to buy.";
@@ -50,9 +51,7 @@ const searchProductsInputSchema = strictStruct({
       description: "8-character storeId from search_stores; defaults to the preferred store",
     }),
   ),
-  limitPerTerm: CoercedNumber.check(Schema.isInt())
-    .check(Schema.isGreaterThanOrEqualTo(1))
-    .check(Schema.isLessThanOrEqualTo(10))
+  limitPerTerm: wholeNumber(10)
     .pipe(Schema.withDecodingDefaultType(Effect.sync(() => 5)))
     .pipe(Schema.annotateEncoded({ description: "Max products per text term (1-10)" })),
   includeLocation: Schema.Boolean.pipe(

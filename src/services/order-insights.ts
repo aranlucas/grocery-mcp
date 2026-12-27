@@ -58,8 +58,17 @@ export function computeRestockSuggestions(
       continue;
     }
 
+    // Several lines of one order are one purchase.
+    const seenInOrder = new Set<string>();
+
     for (const item of order.items) {
       const key = item.productName.toLowerCase();
+
+      if (seenInOrder.has(key)) {
+        continue;
+      }
+
+      seenInOrder.add(key);
       const existing = purchasesByName.get(key);
 
       if (existing) {
@@ -88,11 +97,7 @@ export function computeRestockSuggestions(
     }
 
     const medianIntervalMs = median(intervals);
-    const lastPurchase = sorted.at(-1);
-
-    if (lastPurchase === undefined) {
-      continue;
-    }
+    const lastPurchase = Math.max(...timestamps);
 
     const sinceLastMs = now - lastPurchase;
 

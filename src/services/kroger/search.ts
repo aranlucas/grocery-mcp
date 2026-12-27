@@ -82,16 +82,6 @@ export function searchProductsForTerms(
   params: ProductSearchOptions,
   onSearchComplete?: SearchProgress,
 ): Effect.Effect<ProductSearchResult[]> {
-  if (requests.length > MAX_TEXT_TERMS) {
-    return Effect.succeed(
-      requests.map((request) => ({
-        ...request,
-        status: "failed" as const,
-        error: validationError(`Maximum ${MAX_TEXT_TERMS} text search terms per call.`),
-      })),
-    );
-  }
-
   const lookup = (term: string) => {
     const queryParams: operations["productGet"]["parameters"]["query"] = {
       "filter.term": term,

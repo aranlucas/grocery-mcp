@@ -7,7 +7,7 @@ import {
 } from "../../shared/types.js";
 
 import { type ChangeEvent, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { estimateListTotal } from "../../../src/domain/list-total.js";
+import { estimateListTotal, formatMoney } from "../../../src/domain/list-total.js";
 import { Badge } from "../../shared/ui/badge";
 import { Button } from "../../shared/ui/button";
 import { ActionButton, CartActionControl, SectionHeader } from "../../shared/components.js";
@@ -22,6 +22,7 @@ import {
 import { ListChangedError } from "../list-changed-error.js";
 import { keyedShoppingItems } from "../shopping-item-keys.js";
 import { useCartAction } from "../use-cart-action.js";
+import { CartGlyph, RemoveIcon } from "../../shared/glyphs.js";
 
 type ShoppingListItemProps = {
   item: ShoppingListItemData;
@@ -38,39 +39,7 @@ type ShoppingListViewProps = {
 
 const MAX_QUANTITY = 999;
 
-const EMPTY_LIST_ICON = (
-  <svg
-    aria-hidden="true"
-    className="size-5"
-    fill="none"
-    viewBox="0 0 24 24"
-    strokeWidth={1.5}
-    stroke="currentColor"
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 0 0-3 3h15.75m-12.75-3h11.218c1.121-2.3 2.1-4.684 2.924-7.138a60.114 60.114 0 0 0-16.536-1.84M7.5 14.25 5.106 5.272M6 20.25a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Zm12.75 0a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Z"
-    />
-  </svg>
-);
-
-const REMOVE_ICON = (
-  <svg
-    aria-hidden="true"
-    className="size-3"
-    fill="none"
-    viewBox="0 0 24 24"
-    strokeWidth={2.5}
-    stroke="currentColor"
-  >
-    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
-  </svg>
-);
-
-function formatMoney(value: number): string {
-  return `$${value.toFixed(2)}`;
-}
+const EMPTY_LIST_ICON = <CartGlyph className="size-5" />;
 
 type ItemEdit = Omit<
   Parameters<typeof editShoppingListItem>[1],
@@ -93,17 +62,11 @@ function applyItemEdit(
         return item;
       }
 
-      const updated = { ...item };
-
-      if (edit.checked !== undefined) {
-        updated.checked = edit.checked;
-      }
-
-      if (edit.quantity !== undefined) {
-        updated.quantity = edit.quantity;
-      }
-
-      return updated;
+      return {
+        ...item,
+        checked: edit.checked ?? item.checked,
+        quantity: edit.quantity ?? item.quantity,
+      };
     }),
   };
 }
@@ -238,7 +201,7 @@ function ShoppingItemRow({ item, canEdit, onEdit }: ShoppingListItemProps) {
           disabled={!editable}
           onClick={handleRemove}
         >
-          {REMOVE_ICON}
+          <RemoveIcon />
         </Button>
       </div>
     </li>

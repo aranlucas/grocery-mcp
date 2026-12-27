@@ -52,7 +52,9 @@ describe("order storage-backed tools", () => {
     expect(retry.text).toContain("Order already recorded");
     expect(reused.isError).toBe(true);
     expect(reused.text).toContain("different items");
-    expect(await shopper.orderHistory.getAll()).toMatchObject([{ orderId: "kroger-1234", items }]);
+    expect(await shopper.orderHistory.getRecent(50)).toMatchObject([
+      { orderId: "kroger-1234", items },
+    ]);
   });
 
   it("records order totals and optional metadata", async () => {
@@ -65,7 +67,6 @@ describe("order storage-backed tools", () => {
 
           return { record: order, created: true };
         },
-        getAll: async () => storedOrders,
       }),
     });
 

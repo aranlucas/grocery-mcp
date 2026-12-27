@@ -137,12 +137,15 @@ describe("D1 shopping storage", () => {
 
     const item = list.items[0];
     await expect(
-      user.shoppingList.updateItem(list.id, item.id, { upc: "0000000000123" }),
+      user.shoppingList.edit(list.id, { change: [{ itemId: item.id, upc: "0000000000123" }] }),
     ).rejects.toThrow(/whole package count/);
     expect((await user.shoppingList.get(list.id))?.items).toEqual([item]);
-    await expect(
-      user.shoppingList.updateItem(list.id, item.id, { upc: "0000000000123", quantity: 1 }),
-    ).resolves.toMatchObject({ id: item.id, quantity: 1 });
+
+    const retried = await user.shoppingList.edit(list.id, {
+      change: [{ itemId: item.id, upc: "0000000000123", quantity: 1 }],
+    });
+
+    expect(retried.changed[0]).toMatchObject({ id: item.id, quantity: 1 });
   });
 
   it("edits lists and keeps list IDs inaccessible to another shopper", async () => {
@@ -157,28 +160,21 @@ describe("D1 shopping storage", () => {
     expect(created.items[0]).toMatchObject({ checked: false, quantity: 2 });
     expect(await other.shoppingList.get(created.id)).toBeNull();
     await expect(
-      other.shoppingList.addItems(created.id, [{ productName: "Onions", quantity: 1 }]),
+      other.shoppingList.edit(created.id, { add: [{ productName: "Onions", quantity: 1 }] }),
     ).rejects.toThrow(`No shopping list ${created.id}`);
 
-    const [added] = await user.shoppingList.addItems(created.id, [
-      { productName: "Onions", quantity: 1 },
-    ]);
+    const {
+      added: [added],
+    } = await user.shoppingList.edit(created.id, { add: [{ productName: "Onions", quantity: 1 }] });
 
-    expect(added).toBeDefined();
-
-    if (!added) {
-      throw new Error("Expected the added item");
-    }
-
-    const edited = await user.shoppingList.updateItem(created.id, added.id, {
-      quantity: 3,
-      checked: true,
+    const edited = await user.shoppingList.edit(created.id, {
+      change: [{ itemId: added.id, quantity: 3, checked: true }],
     });
 
-    expect(edited).toMatchObject({ quantity: 3, checked: true });
+    expect(edited.changed[0]).toMatchObject({ quantity: 3, checked: true });
     expect((await user.shoppingList.get(created.id))?.items).toHaveLength(2);
     expect(await user.shoppingList.list()).toMatchObject([{ id: created.id, itemCount: 2 }]);
-    await user.shoppingList.removeItem(created.id, added.id);
+    await user.shoppingList.edit(created.id, { remove: [added.id] });
     expect((await user.shoppingList.get(created.id))?.items).toHaveLength(1);
     expect(await other.shoppingList.list()).toEqual([]);
   });
@@ -206,8 +202,8 @@ describe("D1 shopping storage", () => {
       items: [{ productName: "Item 0", quantity: 1 }],
     });
 
-    await user.shoppingList.addItems(list.id, listItems(1, 299));
-    await expect(user.shoppingList.addItems(list.id, listItems(300, 1))).rejects.toThrow(
+    await user.shoppingList.edit(list.id, { add: listItems(1, 299) });
+    await expect(user.shoppingList.edit(list.id, { add: listItems(300, 1) })).rejects.toThrow(
       "at most 300 items",
     );
     expect((await user.shoppingList.get(list.id))?.items).toHaveLength(300);
@@ -230,6 +226,6 @@ describe("D1 shopping storage", () => {
       created: false,
     });
     expect(await user.orderHistory.getRecent()).toEqual([order]);
-    expect(await other.orderHistory.getAll()).toEqual([]);
+    expect(await other.orderHistory.getRecent(50)).toEqual([]);
   });
 });

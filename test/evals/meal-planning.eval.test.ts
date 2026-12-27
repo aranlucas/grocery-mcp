@@ -26,6 +26,7 @@ import {
   installKrogerFetchStub,
 } from "@test/evals/harness.js";
 import { buildWeeklyDealsCacheKey } from "@/services/weekly-deals/cache.js";
+import { failedAdWarning } from "@test/weekly-deals-fixtures.js";
 
 const CACHE_KEY = buildWeeklyDealsCacheKey({
   locationId: DEFAULT_STORE_ID,
@@ -48,10 +49,6 @@ function dealsData(
   };
 }
 
-function legacyWarning(message: string): WeeklyDealWarning {
-  return { code: "legacy", details: { message } };
-}
-
 function conciseDeals(count: number) {
   return Array.from({ length: count }, (_, index) => ({
     id: `deal-${index + 1}`,
@@ -59,8 +56,6 @@ function conciseDeals(count: number) {
     details: index === 0 ? "1 gal" : "12 oz",
     price: index === 0 ? "$3.49" : "$2.00",
     savings: index === 0 ? "Save $0.50 (was $3.99)" : "Save $1.00",
-    loyalty: "With QFC card",
-    disclaimer: "Limit 5",
     validFrom: DEAL_START,
     validTill: DEAL_END,
     source: "print" as const,
@@ -151,7 +146,6 @@ describe("meal planning weekly deals (wire eval)", () => {
     expect(contextText).toContain("Rice x2");
     expect(contextText).toContain("Kroger 2% Reduced Fat Milk");
     expect(contextText).toContain("$3.49");
-    expect(contextText).toContain("With QFC card");
     expect(contextText).toContain(`from ${DEAL_START}`);
     expect(contextText).toContain(`until ${DEAL_END}`);
     expect(contextText).toContain("cache=fresh");
@@ -178,7 +172,7 @@ describe("meal planning weekly deals (wire eval)", () => {
         freshUntil: Date.now() - 60_000,
         staleUntil: Date.now() + 60 * 60 * 1000,
       },
-      dealsData(conciseDeals(2), [legacyWarning("Member prices require a loyalty card.")]),
+      dealsData(conciseDeals(2), [failedAdWarning("internal parser detail")]),
     );
     failKrogerFetches();
 
@@ -190,6 +184,7 @@ describe("meal planning weekly deals (wire eval)", () => {
     const text = contentText(result);
     expect(text).toContain("cache=stale");
     expect(text).toContain("Kroger 2% Reduced Fat Milk");
-    expect(text).toContain("Member prices require a loyalty card.");
+    expect(text).toContain("Print-ad parsing failed; falling back to search API.");
+    expect(text).not.toContain("internal parser detail");
   });
 });

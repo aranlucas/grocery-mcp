@@ -6,8 +6,6 @@ function detail(warning: WeeklyDealWarning, key: string): string | number | bool
 
 export function formatWeeklyDealWarning(warning: WeeklyDealWarning): string {
   switch (warning.code) {
-    case "legacy":
-      return String(detail(warning, "message") ?? "Weekly deals warning.");
     case "circular_fetch_failed":
       return "Unable to fetch weekly circulars for date context.";
     case "print_ad_failed":
@@ -51,7 +49,6 @@ export function formatWeeklyDealAppWarning(warning: WeeklyDealWarning): string |
     case "cache_write_failed":
       return "Current deals loaded, but could not be saved for later.";
     case "circular_fetch_failed":
-    case "legacy":
     case "live_refresh_partial":
     case "print_ad_failed":
     case "print_ad_partial":

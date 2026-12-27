@@ -22,11 +22,11 @@ import type { McpRegistration } from "../utils/effect-mcp.js";
 import { registerEffectAppTool } from "../utils/effect-mcp.js";
 import { getProps } from "../utils/request-identity.js";
 import { resolveLocation } from "../utils/resolve-location.js";
-import { storage } from "../utils/result.js";
 import { strictStruct } from "../utils/schema.js";
 import type { PreferredLocationStore, ShoppingListStore } from "../utils/shopping-store.js";
 import { APP_VIEW_URI } from "../utils/view-resource.js";
 import { modalityEnum } from "./schemas.js";
+import { readList } from "./shopping-list.js";
 
 type Product = components["schemas"]["products.productModel"];
 
@@ -280,13 +280,7 @@ export function registerListCheckTools(
       Effect.gen(function* () {
         yield* getProps;
 
-        const list = yield* shoppingList.get(listId).pipe(storage("read shopping list"));
-
-        if (!list) {
-          return yield* Effect.fail(
-            notFoundError(`No list with listId=${listId}. Call get_shopping_list with no listId.`),
-          );
-        }
+        const list = yield* readList(shoppingList, listId);
 
         const modality = list.fulfillment?.modality ?? requestedModality ?? "PICKUP";
 

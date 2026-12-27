@@ -3,16 +3,18 @@ import {
   type AppData,
   type KitchenEquipmentContent,
   type KitchenEquipmentItemData,
-  callTool,
-  parseToolResult,
+  callForOptionalView,
 } from "../../shared/types.js";
 
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
+
+import { useRowAction } from "../../shared/hooks.js";
 
 import { Badge } from "../../shared/ui/badge";
 
 import { ActionButton, PartialListNote, SectionHeader } from "../../shared/components.js";
 import { EmptyState } from "../../shared/status.js";
+import { EquipmentGlyph, RemoveIcon } from "../../shared/glyphs.js";
 
 type EquipmentItemProps = {
   item: KitchenEquipmentItemData;
@@ -27,70 +29,24 @@ type KitchenEquipmentViewProps = {
   canCallTools: boolean;
 };
 
-const REMOVE_ICON = (
-  <svg
-    aria-hidden="true"
-    className="size-3"
-    fill="none"
-    viewBox="0 0 24 24"
-    strokeWidth={2.5}
-    stroke="currentColor"
-  >
-    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
-  </svg>
-);
+const REMOVE_ICON = <RemoveIcon />;
 
-const EMPTY_EQUIPMENT_ICON = (
-  <svg
-    aria-hidden="true"
-    className="size-5"
-    fill="none"
-    viewBox="0 0 24 24"
-    strokeWidth={1.5}
-    stroke="currentColor"
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="M11.42 15.17 17.25 21A2.652 2.652 0 0 0 21 17.25l-5.88-5.88m-3.7 3.8L8.25 12m0 0 2.17-2.17m-2.17 2.17-5.88-5.88A2.652 2.652 0 0 1 6.12 2.37L12 8.25m-1.58 1.58 3.75-3.75M3 21l3.75-3.75"
-    />
-  </svg>
-);
+const EMPTY_EQUIPMENT_ICON = <EquipmentGlyph className="size-5" />;
 
 function KitchenEquipmentRow({ item, canCallTools, onRemove }: EquipmentItemProps) {
-  const [removeState, setRemoveState] = useState<"idle" | "loading" | "done" | "error">("idle");
+  const removeItem = useCallback(
+    () => onRemove(item.equipmentName),
+    [item.equipmentName, onRemove],
+  );
 
-  const handleRemove = useCallback(async () => {
-    setRemoveState("loading");
-
-    try {
-      await onRemove(item.equipmentName);
-      setRemoveState("done");
-    } catch {
-      setRemoveState("error");
-      setTimeout(() => setRemoveState("idle"), 2000);
-    }
-  }, [item.equipmentName, onRemove]);
+  const [removeState, handleRemove] = useRowAction(removeItem, "done");
 
   return (
     <div
       className={`flex items-center gap-2.5 py-2.5 transition-opacity duration-150 ${removeState !== "idle" ? "opacity-40" : ""}`}
     >
       <div className="flex size-6 shrink-0 items-center justify-center rounded bg-gray-100 text-gray-400">
-        <svg
-          aria-hidden="true"
-          className="size-3.5"
-          fill="none"
-          viewBox="0 0 24 24"
-          strokeWidth={1.5}
-          stroke="currentColor"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M11.42 15.17 17.25 21A2.652 2.652 0 0 0 21 17.25l-5.88-5.88m-3.7 3.8L8.25 12m0 0 2.17-2.17m-2.17 2.17-5.88-5.88A2.652 2.652 0 0 1 6.12 2.37L12 8.25m-1.58 1.58 3.75-3.75M3 21l3.75-3.75"
-          />
-        </svg>
+        <EquipmentGlyph className="size-3.5" />
       </div>
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium text-gray-900">{item.equipmentName}</div>
@@ -129,16 +85,11 @@ export function KitchenEquipmentView({
 
   const handleRemove = useCallback(
     async (name: string) => {
-      const result = await callTool(app, {
-        name: "update_inventory",
-        arguments: { equipment: { remove: [name] } },
-      });
-
-      if (result?.isError) {
-        throw new Error("Failed to remove equipment");
-      }
-
-      const updated = parseToolResult(result);
+      const updated = await callForOptionalView(
+        app,
+        { name: "update_inventory", arguments: { equipment: { remove: [name] } } },
+        "Failed to remove equipment",
+      );
 
       if (updated) {
         setData(updated);

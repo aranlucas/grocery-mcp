@@ -3,10 +3,11 @@ import { z } from "zod";
 import type { MockInstance } from "vitest";
 import type { ToolArguments } from "@test/v2-tool-handler.js";
 import { memoryKv } from "@test/memory-kv.js";
+import { failedAdWarning } from "@test/weekly-deals-fixtures.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { QfcDealsApiResponse, getQfcWeeklyDeals } from "@/services/qfc-weekly-deals.js";
-import type { WeeklyDealWarning, WeeklyDealsCacheEntry } from "@/services/weekly-deals/schema.js";
+import type { WeeklyDealsCacheEntry } from "@/services/weekly-deals/schema.js";
 
 import {
   getCapturedHandler,
@@ -48,10 +49,6 @@ function dealsResponse(overrides: Partial<QfcDealsApiResponse> = {}): QfcDealsAp
     deals: [{ id: "deal-1", title: "Black beans", price: "$0.99", source: "print" }],
     ...overrides,
   };
-}
-
-function legacyWarning(message: string): WeeklyDealWarning {
-  return { code: "legacy", details: { message } };
 }
 
 function call(args: ToolArguments = {}) {
@@ -165,7 +162,7 @@ describe("shopping profile with weekly deals", () => {
   });
 
   it("supports planning from deals with an empty pantry", async () => {
-    await context.storage.pantry.clear();
+    await context.storage.pantry.remove("Rice");
     const result = await call({ includeWeeklyDeals: true });
     expect(result.isError).toBe(false);
     expect(result.text).toContain("Pantry:\n- empty");
@@ -184,14 +181,15 @@ describe("shopping profile with weekly deals", () => {
     seedCache({
       freshUntil: Date.now() - 60_000,
       data: dealsResponse({
-        warnings: [legacyWarning("Member prices require a loyalty card.")],
+        warnings: [failedAdWarning("internal parser detail")],
       }),
     });
     fetchDeals.mockReturnValue(new Promise(() => {}));
     const result = await call({ includeWeeklyDeals: true });
     expect(result.isError).toBe(false);
     expect(result.text).toContain("cache=stale");
-    expect(result.text).toContain("Member prices require a loyalty card");
+    expect(result.text).toContain("Print-ad parsing failed; falling back to search API.");
+    expect(result.text).not.toContain("internal parser detail");
     expect(result.text).toContain("Black beans");
   });
 
@@ -238,8 +236,6 @@ describe("shopping profile with weekly deals", () => {
           price: "$2.00",
           details: "12 oz",
           savings: "Save $1",
-          loyalty: "With card",
-          disclaimer: "Must buy 5",
           validFrom: "2026-09-09",
           validTill: "2099-09-15",
         })),
@@ -248,7 +244,7 @@ describe("shopping profile with weekly deals", () => {
     const result = await call({ includeWeeklyDeals: true });
     expect(result.text).toContain("Showing 10 of 12 offers");
     expect(result.text).toContain(
-      "Offer 10 | 12 oz | $2.00 | Save $1 | With card | Must buy 5 | from 2026-09-09 | until 2099-09-15",
+      "Offer 10 | 12 oz | $2.00 | Save $1 | from 2026-09-09 | until 2099-09-15",
     );
     expect(result.text).not.toContain("Offer 11");
     expect(result.text).toContain("get_weekly_deals for more offers");

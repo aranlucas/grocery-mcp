@@ -1,4 +1,3 @@
-import { CoercedNumber } from "../utils/schema.js";
 import { registerEffectAppTool } from "../utils/effect-mcp.js";
 import type { McpRegistration } from "../utils/effect-mcp.js";
 import { Fiber, Schema, Effect, Result } from "effect";
@@ -10,8 +9,7 @@ import { appResult } from "../app-results.js";
 import { cartItemsFingerprint, cartListItems } from "../cart-operations.js";
 import type { KrogerClients } from "../services/kroger/client.js";
 import type { PreferredLocationStore, ShoppingListStore } from "../utils/shopping-store.js";
-import type { CartReceiptItem } from "../cart-operations.js";
-import type { CartStore } from "../utils/cart-store.js";
+import type { CartOperationStore, CartReceiptItem } from "../cart-operations.js";
 
 import { conflictError, mutationOutcomeUnknown, validationError } from "../errors.js";
 import { storage, tryStorage } from "../utils/result.js";
@@ -19,8 +17,9 @@ import { RETAILER_TEXT_NOTICE } from "../utils/format-response.js";
 import { getProps } from "../utils/request-identity.js";
 import { resolveLocation, type ResolvedLocation } from "../utils/resolve-location.js";
 import { APP_VIEW_URI } from "../utils/view-resource.js";
-import { coercedBooleanSchema, modalityEnum } from "./schemas.js";
+import { coercedBooleanSchema, modalityEnum, wholeNumber } from "./schemas.js";
 import { storeIdSchema, upcSchema } from "../domain/shopping-schemas.js";
+import { hasValidPackageCount } from "../domain/shopping.js";
 
 type CartQuantity = { quantity: number };
 
@@ -56,7 +55,7 @@ type CartAddStatus = "added" | "added_after_edit" | "already_added" | "needs_mat
 type CartOutcome = "added" | "already_added" | "needs_match";
 
 export type CartToolDependencies = {
-  carts: CartStore;
+  carts: CartOperationStore;
   cartClient: KrogerClients["cartClient"];
   preferredLocation: PreferredLocationStore;
   shoppingList: ShoppingListStore;
@@ -72,9 +71,7 @@ function cartQuantitySummary(items: ReadonlyArray<CartQuantity>): string {
 
 const inlineCartItemSchema = Schema.Struct({
   upc: upcSchema.pipe(Schema.annotateEncoded({ description: "UPC from search_products" })),
-  quantity: CoercedNumber.check(Schema.isInt())
-    .check(Schema.isGreaterThanOrEqualTo(1))
-    .check(Schema.isLessThanOrEqualTo(999))
+  quantity: wholeNumber(999)
     .pipe(Schema.withDecodingDefaultType(Effect.sync(() => 1)))
     .pipe(
       Schema.annotateEncoded({
@@ -155,18 +152,14 @@ function cartResultPayload(payload: CartResultPayload) {
  * operation, so duplicate protection does not depend on the path.
  */
 export function addLineItemsToCart(
-  carts: CartStore,
+  carts: CartOperationStore,
   cartClient: KrogerClients["cartClient"],
   lineItems: LineItem[],
   modality: "PICKUP" | "DELIVERY",
   options: SubmitCartOptions = {},
 ): Effect.Effect<CartAddStatus, AppError> {
   const program = Effect.gen(function* () {
-    if (
-      lineItems.some(
-        (item) => !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 999,
-      )
-    ) {
+    if (!lineItems.every(hasValidPackageCount)) {
       return yield* Effect.fail(
         validationError(
           "Cart quantities must be whole package counts from 1 to 999. Update the shopping list before adding it.",
@@ -185,7 +178,7 @@ export function addLineItemsToCart(
       : `inline:${options.operationId ?? crypto.randomUUID()}`;
 
     const claim = yield* tryStorage("claim cart operation", () =>
-      carts.operations.begin(operationKey, cartItemsFingerprint(cartItems), {
+      carts.begin(operationKey, cartItemsFingerprint(cartItems), {
         list:
           options.listVersion === undefined
             ? undefined
@@ -226,9 +219,7 @@ export function addLineItemsToCart(
     // pending add for this list is reported first. There is no upstream mutation
     // to make, so release the claim and let the tool report needs_match.
     if (lineItems.length === 0) {
-      yield* tryStorage("release empty cart operation", () =>
-        carts.operations.reject(operationKey, attempt),
-      );
+      yield* tryStorage("release empty cart operation", () => carts.reject(operationKey, attempt));
 
       return "needs_match" as const;
     }
@@ -252,7 +243,7 @@ export function addLineItemsToCart(
 }
 
 function submitCartAdd(
-  carts: CartStore,
+  carts: CartOperationStore,
   cartClient: KrogerClients["cartClient"],
   operationKey: string,
   attempt: string,
@@ -281,7 +272,7 @@ function submitCartAdd(
 
       if (rejected) {
         yield* tryStorage("release rejected cart operation", () =>
-          carts.operations.reject(operationKey, attempt),
+          carts.reject(operationKey, attempt),
         ).pipe(
           Effect.catch((failure) =>
             Effect.sync(() => console.warn("Cart claim release failed:", failure.message)),
@@ -300,7 +291,7 @@ function submitCartAdd(
     }
 
     const committed = yield* Effect.result(
-      tryStorage("complete cart operation", () => carts.operations.complete(operationKey, attempt)),
+      tryStorage("complete cart operation", () => carts.complete(operationKey, attempt)),
     );
 
     if (Result.isFailure(committed) || !committed.success) {
@@ -322,7 +313,7 @@ function shoppingStoreLabel(store: ResolvedLocation) {
 
 const handleInlineItemsCart = Effect.fnUntraced(function* (
   preferredLocation: PreferredLocationStore,
-  carts: CartStore,
+  carts: CartOperationStore,
   cartClient: KrogerClients["cartClient"],
   items: Array<CartLineItem>,
   storeId: string | undefined,
@@ -337,41 +328,27 @@ const handleInlineItemsCart = Effect.fnUntraced(function* (
     confirmedNotAdded,
   });
 
-  if (status === "already_added") {
-    return {
-      content: [
-        {
-          type: "text" as const,
-          text: `These ${cartQuantitySummary(items)} were already added to your Kroger cart for this operation (${modality}). Check the cart before adding more.`,
-        },
-      ],
-      ...cartResultPayload({
-        listId: undefined,
-        name: "Inline items",
-        items: toCartItemSummarys(items, modality),
-        needsUpc: [],
-        outcome: "already_added",
-        requestedCount: items.length,
-        actionDetail: "Already added to cart for this operation",
-      }),
-    };
-  }
+  const alreadyAdded = status === "already_added";
 
   return {
     content: [
       {
         type: "text" as const,
-        text: `Added ${cartQuantitySummary(items)} to cart for ${modality}. ${shoppingStoreLabel(resolved)}.\n${items.map((i) => `  - upc=${i.upc} x${i.quantity}`).join("\n")}`,
+        text: alreadyAdded
+          ? `These ${cartQuantitySummary(items)} were already added to your Kroger cart for this operation (${modality}). Check the cart before adding more.`
+          : `Added ${cartQuantitySummary(items)} to cart for ${modality}. ${shoppingStoreLabel(resolved)}.\n${items.map((i) => `  - upc=${i.upc} x${i.quantity}`).join("\n")}`,
       },
     ],
     ...cartResultPayload({
       listId: undefined,
       name: "Inline items",
-      items: items.map((i) => ({ upc: i.upc, quantity: i.quantity, modality })),
+      items: toCartItemSummarys(items, modality),
       needsUpc: [],
-      outcome: "added",
+      outcome: alreadyAdded ? "already_added" : "added",
       requestedCount: items.length,
-      actionDetail: `Added ${cartQuantitySummary(items)} to cart for ${modality}`,
+      actionDetail: alreadyAdded
+        ? "Already added to cart for this operation"
+        : `Added ${cartQuantitySummary(items)} to cart for ${modality}`,
     }),
   };
 });
@@ -379,7 +356,7 @@ const handleInlineItemsCart = Effect.fnUntraced(function* (
 const handleListIdCart = Effect.fnUntraced(function* (
   preferredLocation: PreferredLocationStore,
   shoppingList: ShoppingListStore,
-  carts: CartStore,
+  carts: CartOperationStore,
   cartClient: KrogerClients["cartClient"],
   listId: string,
   storeId: string | undefined,

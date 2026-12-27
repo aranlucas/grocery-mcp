@@ -14,7 +14,7 @@ import {
   shoppingLists,
 } from "../db/schema.js";
 import { newInviteCode, type Household } from "../domain/household.js";
-import { noHousehold } from "./household-access.js";
+import { householdAccess, noHousehold } from "./household-access.js";
 import { forbiddenError, notFoundError, validationError } from "../errors.js";
 
 type NewHousehold = { name: string; yourName?: string };
@@ -27,8 +27,7 @@ const newId = (prefix: string) => `${prefix}_${crypto.randomUUID().replaceAll("-
 
 /** Households, members and invites as one signed-in shopper may see and change them. */
 export function createD1HouseholdStore(db: ShoppingDatabase, userId: string) {
-  const mine = (householdId: string) =>
-    and(eq(householdMembers.householdId, householdId), eq(householdMembers.userId, userId));
+  const mine = householdAccess(db, userId).membership;
 
   const isOwner = (householdId: string) =>
     exists(

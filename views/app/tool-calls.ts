@@ -368,9 +368,7 @@ export type ShoppingListItemEdit = {
   /** The list version on screen. A check-off is saved whatever the version. */
   expectedVersion?: number;
   itemId: string;
-  productName?: string;
   quantity?: number;
-  notes?: string;
   checked?: boolean;
   remove?: boolean;
 };

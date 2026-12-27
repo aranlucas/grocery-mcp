@@ -4,7 +4,6 @@
 @source "./shared/ui/badge.tsx";
 @source "./shared/ui/button.tsx";
 @source "./shared/ui/card.tsx";
-@source "./shared/ui/carousel.tsx";
 @source "./shared/ui/empty.tsx";
 @source "./shared/ui/separator.tsx";
 @source "./shared/ui/skeleton.tsx";
@@ -29,7 +28,6 @@
   --color-border-secondary: light-dark(#e5e7eb, #404040);
   --color-border-tertiary: light-dark(#d1d5db, #525252);
   --color-background-info: light-dark(#eff6ff, #1e3a5f);
-  --border-radius-md: 6px;
   --font-sans:
     ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol",
     "Noto Color Emoji";
@@ -89,21 +87,12 @@
   --color-blue-50: var(--color-background-info, #eff6ff);
   --color-blue-700: var(--color-text-on-info, light-dark(#1d4ed8, #bfdbfe));
 
-  /* ── Purple ── */
-  --color-purple-50: light-dark(#faf5ff, #3b0764);
-  --color-purple-700: light-dark(#7e22ce, #c084fc);
-
   /* ── Border radius from host ── */
   --radius-card: var(--border-radius-lg, 0.75rem);
 }
 
-* {
-  box-sizing: border-box;
-}
-
 html,
 body {
-  margin: 0;
   font-family: var(--font-sans);
   font-size: var(--font-text-md-size);
   font-weight: var(--font-weight-normal);
@@ -144,7 +133,6 @@ a:focus-visible {
   --color-danger-soft: var(--color-red-50);
   --color-info-soft: var(--color-blue-50);
   --color-info-foreground: var(--color-blue-700);
-  --font-heading: var(--font-sans);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -168,12 +156,6 @@ a:focus-visible {
 @layer base {
   * {
     @apply border-border outline-ring/50;
-  }
-  body {
-    @apply bg-background text-foreground;
-  }
-  html {
-    @apply font-sans;
   }
 }
 
