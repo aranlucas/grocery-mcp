@@ -1,4 +1,5 @@
 import type { PreferredStoreContent } from "../../shared/types.js";
+import { CheckGlyph } from "../../shared/glyphs.js";
 
 type PreferredStoreViewProps = { data: PreferredStoreContent };
 
@@ -10,16 +11,7 @@ export function PreferredStoreView({ data }: PreferredStoreViewProps) {
       <div className="overflow-hidden rounded-lg border border-border bg-card">
         <div className="flex items-center gap-2.5 border-be border-border px-4 py-3">
           <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-green-50 text-green-600">
-            <svg
-              aria-hidden="true"
-              className="size-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth={2}
-              stroke="currentColor"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" />
-            </svg>
+            <CheckGlyph className="size-4" strokeWidth={2} />
           </div>
           <div>
             <h1 className="text-sm font-semibold text-gray-900">Preferred store saved</h1>

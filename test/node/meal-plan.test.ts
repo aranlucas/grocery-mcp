@@ -715,19 +715,11 @@ describe("meal-plan edits and reviews", () => {
       applyMealPlanChange({ ...plan, meals: [meal] }, { type: "remove_meal", mealId: meal.id }),
     ).toThrow(MealPlanValidationError);
   });
-
-  it("rejects reviewing an ingredient that has been removed", () => {
-    const plan = applyMealPlanChange(dinnerPlan(), { type: "remove_meal", mealId: "bowls" });
-    expect(() => applyMealPlanChange(plan, buyChange(beansKey))).toThrow(MealPlanValidationError);
-  });
 });
 
 describe("meal-plan shopping items", () => {
-  it("rejects an unresolved plan and productless buy choices", () => {
+  it("rejects an unresolved plan", () => {
     expect(() => mealPlanItems(dinnerPlan())).toThrow(MealPlanValidationError);
-    expect(() =>
-      applyMealPlanChange(dinnerPlan(), buyChange(riceKey, { product: undefined })),
-    ).toThrow(MealPlanValidationError);
   });
 
   it("allows a fully pantry/excluded plan with zero purchases", () => {

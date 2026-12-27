@@ -5,12 +5,8 @@ function isMethod(value: unknown): value is Method {
   return typeof value === "function";
 }
 
-interface FakeOptions {
-  nonThenable?: boolean;
-}
-
 /** Fail closed when a test reaches a runtime capability it has not implemented. */
-export function strictFake<T extends object>(members: Partial<T>, options: FakeOptions = {}): T {
+export function strictFake<T extends object>(members: Partial<T>): T {
   const methods = new WeakMap<Method, Method>();
 
   const proxy = new Proxy(members, {
@@ -24,11 +20,6 @@ export function strictFake<T extends object>(members: Partial<T>, options: FakeO
         descriptor = Object.getOwnPropertyDescriptor(owner, key);
         // SAFETY: Object.getPrototypeOf returns an object or null; retain the exact prototype.
         owner = Object.getPrototypeOf(owner) as object | null;
-      }
-
-      // Promise resolution probes every returned object for a then method; an ordinary non-thenable must report its absence.
-      if (!descriptor && key === "then" && options.nonThenable) {
-        return undefined;
       }
 
       if (!descriptor) {

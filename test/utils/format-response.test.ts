@@ -70,8 +70,6 @@ function makeLocation(overrides: Partial<Location> = {}): Location {
   };
 }
 
-// ----- Pantry Item Compact -----
-
 describe("formatPantryItemCompact", () => {
   it("formats item with no expiry as 'Name xQty'", () => {
     const item: PantryItem = {
@@ -142,8 +140,6 @@ describe("formatPantryItemCompact", () => {
   });
 });
 
-// ----- Pantry List Compact -----
-
 describe("formatPantryListCompact", () => {
   it("returns empty message for empty pantry", () => {
     expect(formatPantryListCompact([])).toBe("Pantry empty.");
@@ -160,8 +156,6 @@ describe("formatPantryListCompact", () => {
     expect(result).toContain("2. Eggs x12");
   });
 });
-
-// ----- Equipment Item Compact -----
 
 describe("formatEquipmentItemCompact", () => {
   it("formats equipment with category as 'Name | Category'", () => {
@@ -184,8 +178,6 @@ describe("formatEquipmentItemCompact", () => {
   });
 });
 
-// ----- Equipment List Compact -----
-
 describe("formatEquipmentListCompact", () => {
   it("returns empty message for no equipment", () => {
     expect(formatEquipmentListCompact([])).toBe("Equipment list empty.");
@@ -207,8 +199,6 @@ describe("formatEquipmentListCompact", () => {
   });
 });
 
-// ----- Preferred Location Compact -----
-
 describe("formatPreferredLocationCompact", () => {
   it("formats as 'Name (Chain) | Address | LocationId'", () => {
     const location: PreferredLocation = {
@@ -224,8 +214,6 @@ describe("formatPreferredLocationCompact", () => {
     );
   });
 });
-
-// ----- Shopping List Item Compact -----
 
 describe("formatShoppingListItemCompact", () => {
   it("formats item without UPC or notes as 'Name xQty'", () => {
@@ -430,5 +418,12 @@ describe("formatWeeklyDealsMarkdown", () => {
       "Produce:",
       "- Zucchini | $1.99",
     ]);
+  });
+});
+
+describe("formatProductLine prices", () => {
+  it("prints two decimals", () => {
+    const line = formatProductLine(productData({ price: 2.5, regularPrice: 3 }));
+    expect(line).toContain("$2.50 (was $3.00)");
   });
 });

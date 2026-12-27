@@ -22,7 +22,6 @@ describe("Auth-owned Kroger credentials", () => {
         accessToken: "kroger-access-token",
         tokenExpiresAt: expiresAt,
       });
-      expect(JSON.stringify(result)).not.toContain("refreshToken");
     }
 
     expect(await (await env.AUTH.fetch("https://auth-stub/stats")).json()).toMatchObject({

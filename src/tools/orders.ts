@@ -13,16 +13,14 @@ import { storage } from "../utils/result.js";
 import { validationError } from "../errors.js";
 import { APP_VIEW_URI } from "../utils/view-resource.js";
 import { MAX_ITEM_BATCH, storeIdSchema, upcSchema } from "../domain/shopping-schemas.js";
+import { wholeNumber } from "./schemas.js";
 
 const orderItemSchema = strictStruct({
   upc: Schema.optional(upcSchema).pipe(
     Schema.annotateEncoded({ description: "13-digit UPC from search_products, if known" }),
   ),
   productName: Schema.Trim.check(Schema.isMinLength(1)).check(Schema.isMaxLength(200)),
-  quantity: CoercedNumber.check(Schema.isInt())
-    .check(Schema.isGreaterThanOrEqualTo(1))
-    .check(Schema.isLessThanOrEqualTo(999))
-    .pipe(Schema.withDecodingDefaultType(Effect.sync(() => 1))),
+  quantity: wholeNumber(999).pipe(Schema.withDecodingDefaultType(Effect.sync(() => 1))),
   price: Schema.optional(CoercedNumber.check(Schema.isGreaterThanOrEqualTo(0))),
 });
 

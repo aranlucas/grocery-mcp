@@ -123,11 +123,8 @@ function toErrorCause(cause: unknown): ErrorCause {
     return cause as Record<string, unknown>;
   }
 
-  if (typeof cause === "function") {
-    return String(cause);
-  }
-
   if (
+    typeof cause === "function" ||
     typeof cause === "number" ||
     typeof cause === "boolean" ||
     typeof cause === "bigint" ||

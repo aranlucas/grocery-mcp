@@ -1,12 +1,11 @@
 import type { App } from "@modelcontextprotocol/ext-apps/react";
 import type { CallToolResult } from "@modelcontextprotocol/client";
 
-import type { WeeklyDealsContent } from "../../src/app-results.js";
+import { parseAppResult, type AppData, type WeeklyDealsContent } from "../../src/app-results.js";
 
 export type {
   AddShoppingListToCartContent,
   AppData,
-  AppViewName,
   DealData,
   KitchenEquipmentContent,
   KitchenEquipmentItemData,
@@ -73,7 +72,6 @@ export type ToolCall =
       arguments: {
         terms: string[];
         storeId?: string;
-        includeLocation?: boolean;
       };
     };
 
@@ -93,6 +91,24 @@ export function callTool(
   }
 
   return app.callServerTool(call);
+}
+
+/**
+ * Calls a tool and returns the view it replied with. A successful reply that
+ * carries no parseable view returns null so callers keep the current view.
+ */
+export async function callForOptionalView(
+  app: ShoppingAppClient | null | undefined,
+  call: ToolCall,
+  failure: string,
+): Promise<AppData | null> {
+  const result = await callTool(app, call);
+
+  if (result?.isError) {
+    throw new Error(failure);
+  }
+
+  return parseAppResult(result);
 }
 
 export async function openExternalLink(

@@ -368,7 +368,6 @@ export function Preview() {
   useEffect(() => {
     document.documentElement.style.colorScheme = theme;
     document.documentElement.dataset.theme = theme;
-    document.documentElement.classList.toggle("dark", theme === "dark");
   }, [theme]);
 
   const app = useMemo<ShoppingAppClient>(
@@ -472,13 +471,6 @@ export function Preview() {
               totalItems: 0,
               placedAt: new Date().toISOString(),
             }),
-          };
-        }
-
-        if (call.name === "update_inventory") {
-          return {
-            content: [],
-            ...appResult("pantry", { items: [] }),
           };
         }
 

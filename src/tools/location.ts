@@ -1,4 +1,4 @@
-import { CoercedNumber, strictStruct } from "../utils/schema.js";
+import { strictStruct } from "../utils/schema.js";
 import { registerEffectAppTool } from "../utils/effect-mcp.js";
 import type { McpRegistration } from "../utils/effect-mcp.js";
 import { Schema, Effect } from "effect";
@@ -19,6 +19,7 @@ import {
 import { storage } from "../utils/result.js";
 import { APP_VIEW_URI } from "../utils/view-resource.js";
 import { storeIdSchema } from "../domain/shopping-schemas.js";
+import { wholeNumber } from "./schemas.js";
 
 type Location = LocationComponents["schemas"]["locations.location"];
 
@@ -54,10 +55,7 @@ const searchStoresInputSchema = strictStruct({
       description: "8-character storeId to look up one store's hours and departments",
     }),
   ),
-  limit: CoercedNumber.check(Schema.isInt())
-    .check(Schema.isGreaterThanOrEqualTo(1))
-    .check(Schema.isLessThanOrEqualTo(20))
-    .pipe(Schema.withDecodingDefaultType(Effect.sync(() => 5))),
+  limit: wholeNumber(20).pipe(Schema.withDecodingDefaultType(Effect.sync(() => 5))),
   chain: Schema.optional(Schema.String).pipe(
     Schema.annotateEncoded({
       description: "Only return one banner, e.g. 'QFC' or 'KROGER'. Omit to search every banner.",

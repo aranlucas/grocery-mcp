@@ -13,6 +13,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { SELF, env } from "cloudflare:test";
 import { vi } from "vitest";
 import { ensureShoppingSchema } from "@test/d1-schema.js";
+import type { ToolArguments } from "@test/v2-tool-handler.js";
 import {
   fixtureJwksResponse,
   fixtureToken,
@@ -263,9 +264,8 @@ function makeFixtureProduct(spec: FixtureProductSpec) {
 function productsForTerm(term: string): ReturnType<typeof makeFixtureProduct>[] {
   const normalized = term.toLowerCase().trim();
 
-  // "zzz…" terms (and the "frobnut" in them, if a model retries a shorter
-  // term) have no products, for not-found paths.
-  if (normalized.startsWith("zzz") || normalized.includes("frobnut")) {
+  // "zzz…" terms have no products, for not-found paths.
+  if (normalized.startsWith("zzz")) {
     return [];
   }
 
@@ -273,16 +273,6 @@ function productsForTerm(term: string): ReturnType<typeof makeFixtureProduct>[] 
 
   if (exact) {
     return exact.map(makeFixtureProduct);
-  }
-
-  const partialKey = Object.keys(FIXTURE_CATALOG).find(
-    (key) => normalized.includes(key) || key.includes(normalized),
-  );
-
-  const partial = partialKey ? fixtureCatalog.get(partialKey) : undefined;
-
-  if (partial) {
-    return partial.map(makeFixtureProduct);
   }
 
   // Synthesize a deterministic generic product so open-ended (live-model)
@@ -317,10 +307,6 @@ function findProductByUpc(upc: string) {
     }
   }
 
-  if (upc.startsWith("9")) {
-    return null;
-  } // reserved for not-found tests
-
   return makeFixtureProduct({
     upc,
     description: "Generic Fixture Product",
@@ -352,7 +338,7 @@ export function installKrogerFetchStub(): KrogerFetchStub {
   const cartPuts: Array<CapturedCartPut> = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    vi.fn(async (input: RequestInfo | URL) => {
       const request = input instanceof Request ? input : null;
       const url = new URL(input instanceof Request ? input.url : input);
 
@@ -388,30 +374,22 @@ export function installKrogerFetchStub(): KrogerFetchStub {
         return Response.json({ data: store ?? null });
       }
 
-      if (url.href === "https://api.kroger.com/v1/cart/add") {
-        const method = (request ? request.method : init?.method) ?? "GET";
+      if (url.href === "https://api.kroger.com/v1/cart/add" && request?.method === "PUT") {
+        cartPuts.push(
+          z
+            .object({
+              items: z.array(
+                z.object({
+                  upc: z.string().optional(),
+                  quantity: z.number().optional(),
+                  modality: z.string().optional(),
+                }),
+              ),
+            })
+            .parse(JSON.parse(await request.text())),
+        );
 
-        if (method.toUpperCase() === "PUT") {
-          const bodyText = request
-            ? await request.text()
-            : await new Response(init?.body ?? "{}").text();
-
-          cartPuts.push(
-            z
-              .object({
-                items: z.array(
-                  z.object({
-                    upc: z.string().optional(),
-                    quantity: z.number().optional(),
-                    modality: z.string().optional(),
-                  }),
-                ),
-              })
-              .parse(JSON.parse(bodyText)),
-          );
-
-          return new Response(null, { status: 204 });
-        }
+        return new Response(null, { status: 204 });
       }
 
       throw new Error(`Unexpected external fetch in eval: ${url.href}`);
@@ -475,6 +453,22 @@ export async function createEvalMcpClient(subject = "eval-user"): Promise<Client
 export type ToolCallResult = Awaited<ReturnType<Client["callTool"]>>;
 
 /** The text a host model actually reads from a tool result. */
+/** Calls a tool and turns a thrown protocol or schema error into an isError result. */
+export async function callToolSafely(
+  client: Client,
+  name: string,
+  args: ToolArguments,
+): Promise<ToolCallResult> {
+  try {
+    return await client.callTool({ name, arguments: args });
+  } catch (error) {
+    return {
+      isError: true,
+      content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
+    };
+  }
+}
+
 export function contentText(result: ToolCallResult): string {
   return (result.content ?? [])
     .map((block) => (block.type === "text" ? block.text : ""))

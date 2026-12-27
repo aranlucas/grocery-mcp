@@ -7,9 +7,7 @@ import type {
   PreferredLocation,
   ShoppingList,
   ShoppingListItem,
-  ShoppingListItemPatch,
   ShoppingListSummary,
-  StoredShoppingListItem,
 } from "../domain/shopping.js";
 
 /**
@@ -33,7 +31,6 @@ export interface PantryStore {
   add(items: PantryItem | PantryItem[]): StoreEffect<PantryItem[]>;
   remove(names: string | string[]): StoreEffect<PantryItem[]>;
   consume(items: Array<{ name: string; quantity?: number }>): StoreEffect<PantryItem[]>;
-  clear(): StoreEffect<void>;
 }
 
 /** Durable kitchen-equipment data scoped to one verified Kroger shopper. */
@@ -41,7 +38,6 @@ export interface EquipmentStore {
   getAll(): StoreEffect<EquipmentItem[]>;
   add(items: EquipmentItem | EquipmentItem[]): StoreEffect<EquipmentItem[]>;
   remove(names: string | string[]): StoreEffect<EquipmentItem[]>;
-  clear(): StoreEffect<void>;
 }
 
 /** Durable named shopping-list data scoped to one verified Kroger shopper. */
@@ -56,13 +52,6 @@ export interface ShoppingListStore {
   get(listId: string): StoreEffect<ShoppingList | null>;
   /** Personal and household lists, active ones only unless asked. */
   list(options?: { includeArchived?: boolean }): StoreEffect<ShoppingListSummary[]>;
-  addItems(listId: string, items: ShoppingListItem[]): StoreEffect<StoredShoppingListItem[]>;
-  updateItem(
-    listId: string,
-    itemId: string,
-    patch: ShoppingListItemPatch,
-  ): StoreEffect<StoredShoppingListItem>;
-  removeItem(listId: string, itemId: string): StoreEffect<void>;
   /**
    * Deletes one list; returns what was deleted, or null when this shopper has no such list.
    * A household list can be deleted only by its creator or an owner of the household.
@@ -72,7 +61,6 @@ export interface ShoppingListStore {
 
 /** Durable completed-order history scoped to one verified Kroger shopper. */
 export interface OrderHistoryStore {
-  getAll(): StoreEffect<OrderRecord[]>;
   /** Inserts once per orderId; a repeat returns the stored record with created=false. */
   add(order: OrderRecord): StoreEffect<{ record: OrderRecord; created: boolean }>;
   getRecent(limit?: number): StoreEffect<OrderRecord[]>;

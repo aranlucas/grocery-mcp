@@ -64,8 +64,6 @@ function formatMealPlanningDeals(
       deal.details,
       deal.price,
       deal.savings,
-      deal.loyalty,
-      deal.disclaimer,
       validFrom ? `from ${validFrom}` : undefined,
       validTill ? `until ${validTill}` : undefined,
     ];

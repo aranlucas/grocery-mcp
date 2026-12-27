@@ -2,9 +2,9 @@ import { Predicate, Schema, SchemaTransformation } from "effect";
 
 import { CoercedNumber } from "../utils/schema.js";
 
-export function quantitySchema(min: number, max: number) {
-  return CoercedNumber.check(Schema.isBetween({ minimum: min, maximum: max }));
-}
+/** A whole number from 1 to `max`, accepted as a number or a numeric string. */
+export const wholeNumber = (max: number) =>
+  CoercedNumber.check(Schema.isInt()).check(Schema.isBetween({ minimum: 1, maximum: max }));
 
 export const modalityEnum = Schema.String.pipe(
   Schema.decodeTo(

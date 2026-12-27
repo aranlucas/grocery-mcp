@@ -3,19 +3,21 @@ import {
   type AppData,
   type PantryItemData,
   type PantryListContent,
-  callTool,
-  parseToolResult,
+  callForOptionalView,
   sendUserMessage,
 } from "../../shared/types.js";
 
 import { useCallback, useMemo, useState } from "react";
+
+import { useRowAction } from "../../shared/hooks.js";
 
 import { Badge } from "../../shared/ui/badge";
 import { Separator } from "../../shared/ui/separator";
 
 import { ActionButton, PartialListNote, SectionHeader } from "../../shared/components.js";
 import { EmptyState } from "../../shared/status.js";
-import { classifyExpiry } from "../../../src/services/expiry.js";
+import { classifyExpiry, isDateOnly } from "../../../src/services/expiry.js";
+import { PantryGlyph, RemoveIcon } from "../../shared/glyphs.js";
 
 type ExpiryBadgeProps = { expiresAt: string | undefined; now: number };
 
@@ -34,35 +36,9 @@ type PantryViewProps = {
   canCallTools: boolean;
 };
 
-const REMOVE_ICON = (
-  <svg
-    aria-hidden="true"
-    className="size-3"
-    fill="none"
-    viewBox="0 0 24 24"
-    strokeWidth={2.5}
-    stroke="currentColor"
-  >
-    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
-  </svg>
-);
+const REMOVE_ICON = <RemoveIcon />;
 
-const EMPTY_PANTRY_ICON = (
-  <svg
-    aria-hidden="true"
-    className="size-5"
-    fill="none"
-    viewBox="0 0 24 24"
-    strokeWidth={1.5}
-    stroke="currentColor"
-  >
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      d="m20.25 7.5-.625 10.632a2.25 2.25 0 0 1-2.247 2.118H6.622a2.25 2.25 0 0 1-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z"
-    />
-  </svg>
-);
+const EMPTY_PANTRY_ICON = <PantryGlyph className="size-5" />;
 
 function ExpiryBadge({ expiresAt, now }: ExpiryBadgeProps) {
   const expiry = classifyExpiry(expiresAt, now);
@@ -101,39 +77,20 @@ function ExpiryBadge({ expiresAt, now }: ExpiryBadgeProps) {
       {new Date(expiresAt ?? "").toLocaleDateString(undefined, {
         month: "short",
         day: "numeric",
+        // A date-only value is a calendar day; local conversion would show the day before.
+        ...(isDateOnly(expiresAt ?? "") && { timeZone: "UTC" }),
       })}
     </span>
   );
 }
 
 function PantryItemRow({ item, canCallTools, onRemove, onUse, now }: PantryItemProps) {
-  const [removeState, setRemoveState] = useState<"idle" | "loading" | "done" | "error">("idle");
+  const useOne = useCallback(() => onUse(item.productName), [item.productName, onUse]);
+  const removeItem = useCallback(() => onRemove(item.productName), [item.productName, onRemove]);
 
-  const [consumeState, setConsumeState] = useState<"idle" | "loading" | "done" | "error">("idle");
+  const [consumeState, handleUse] = useRowAction(useOne, "idle");
 
-  const handleUse = useCallback(async () => {
-    setConsumeState("loading");
-
-    try {
-      await onUse(item.productName);
-      setConsumeState("idle");
-    } catch {
-      setConsumeState("error");
-      setTimeout(() => setConsumeState("idle"), 2000);
-    }
-  }, [item.productName, onUse]);
-
-  const handleRemove = useCallback(async () => {
-    setRemoveState("loading");
-
-    try {
-      await onRemove(item.productName);
-      setRemoveState("done");
-    } catch {
-      setRemoveState("error");
-      setTimeout(() => setRemoveState("idle"), 2000);
-    }
-  }, [item.productName, onRemove]);
+  const [removeState, handleRemove] = useRowAction(removeItem, "done");
 
   const expiry = classifyExpiry(item.expiresAt, now);
   const isExpiringSoon = expiry.status === "today" || expiry.status === "soon";
@@ -145,20 +102,7 @@ function PantryItemRow({ item, canCallTools, onRemove, onUse, now }: PantryItemP
       <div
         className={`flex size-6 shrink-0 items-center justify-center rounded ${isExpiringSoon ? "bg-amber-50 text-amber-500" : "bg-gray-100 text-gray-400"}`}
       >
-        <svg
-          aria-hidden="true"
-          className="size-3.5"
-          fill="none"
-          viewBox="0 0 24 24"
-          strokeWidth={1.5}
-          stroke="currentColor"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="m20.25 7.5-.625 10.632a2.25 2.25 0 0 1-2.247 2.118H6.622a2.25 2.25 0 0 1-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z"
-          />
-        </svg>
+        <PantryGlyph className="size-3.5" />
       </div>
 
       <div className="min-w-0 flex-1">
@@ -213,16 +157,11 @@ export function PantryView({ data, setData, app, canCallTools }: PantryViewProps
 
   const handleRemove = useCallback(
     async (name: string) => {
-      const result = await callTool(app, {
-        name: "update_inventory",
-        arguments: { pantry: { remove: [{ name }] } },
-      });
-
-      if (result?.isError) {
-        throw new Error("Failed to remove item");
-      }
-
-      const updated = parseToolResult(result);
+      const updated = await callForOptionalView(
+        app,
+        { name: "update_inventory", arguments: { pantry: { remove: [{ name }] } } },
+        "Failed to remove item",
+      );
 
       if (updated) {
         setData(updated);
@@ -233,16 +172,11 @@ export function PantryView({ data, setData, app, canCallTools }: PantryViewProps
 
   const handleUse = useCallback(
     async (name: string) => {
-      const result = await callTool(app, {
-        name: "update_inventory",
-        arguments: { pantry: { remove: [{ name, quantity: 1 }] } },
-      });
-
-      if (result?.isError) {
-        throw new Error("Failed to update item");
-      }
-
-      const updated = parseToolResult(result);
+      const updated = await callForOptionalView(
+        app,
+        { name: "update_inventory", arguments: { pantry: { remove: [{ name, quantity: 1 }] } } },
+        "Failed to update item",
+      );
 
       if (updated) {
         setData(updated);

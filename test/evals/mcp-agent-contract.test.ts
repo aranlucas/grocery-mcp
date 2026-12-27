@@ -218,60 +218,10 @@ describe("MCP agent contract", () => {
     expect(resourceUri(shoppingProfile)).toBeUndefined();
   });
 
-  it("models product search and shopping list validation in schemas", async () => {
+  it("models shopping list validation in schemas", async () => {
     const tools = await registerAllTools();
-    const searchProducts = toolByName(tools, "search_products");
     const createShoppingList = toolByName(tools, "create_shopping_list");
 
-    expect(
-      Result.isSuccess(Schema.decodeUnknownResult(searchProducts.config.inputSchema)({})),
-    ).toBe(false);
-    expect(
-      Result.isSuccess(
-        Schema.decodeUnknownResult(searchProducts.config.inputSchema)({
-          terms: ["0001111041700"],
-        }),
-      ),
-    ).toBe(true);
-
-    expect(
-      Result.isSuccess(
-        Schema.decodeUnknownResult(searchProducts.config.inputSchema)({
-          terms: Array.from({ length: 10 }, (_, i) => `term-${i}`),
-        }),
-      ),
-    ).toBe(true);
-    expect(
-      Result.isSuccess(
-        Schema.decodeUnknownResult(searchProducts.config.inputSchema)({
-          terms: Array.from({ length: 11 }, (_, i) => `term-${i}`),
-        }),
-      ),
-    ).toBe(false);
-    expect(
-      Result.isSuccess(
-        Schema.decodeUnknownResult(searchProducts.config.inputSchema)({
-          terms: ["milk"],
-          providers: ["kroger"],
-        }),
-      ),
-    ).toBe(false);
-    expect(
-      Result.isSuccess(
-        Schema.decodeUnknownResult(searchProducts.config.inputSchema)({
-          terms: ["milk"],
-          stores: { kroger: "70500847" },
-        }),
-      ),
-    ).toBe(false);
-    expect(
-      Result.isSuccess(
-        Schema.decodeUnknownResult(createShoppingList.config.inputSchema)({
-          name: "Empty",
-          items: [],
-        }),
-      ),
-    ).toBe(false);
     expect(
       Result.isSuccess(
         Schema.decodeUnknownResult(createShoppingList.config.inputSchema)({

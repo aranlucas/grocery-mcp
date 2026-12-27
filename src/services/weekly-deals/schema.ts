@@ -1,4 +1,4 @@
-import { Schema, SchemaTransformation } from "effect";
+import { Schema } from "effect";
 
 /**
  * The warning codes are part of the weekly-deals domain contract.  Callers
@@ -6,7 +6,6 @@ import { Schema, SchemaTransformation } from "effect";
  * diagnostic string produced by a lower layer.
  */
 export const weeklyDealWarningCodeSchema = Schema.Literals([
-  "legacy",
   "circular_fetch_failed",
   "print_ad_failed",
   "print_ad_partial",
@@ -32,7 +31,7 @@ export type WeeklyDealWarningCode = (typeof weeklyDealWarningCodeSchema)["Type"]
 export type WeeklyDealWarning = (typeof weeklyDealWarningSchema)["Type"];
 
 export function weeklyDealWarning(
-  code: Exclude<WeeklyDealWarningCode, "legacy">,
+  code: WeeklyDealWarningCode,
   details?: Record<string, string | number | boolean>,
 ): WeeklyDealWarning {
   return details === undefined ? { code } : { code, details };
@@ -74,19 +73,13 @@ export const dacsListingResponseSchema = Schema.Struct({
       Schema.Array(
         Schema.Struct({
           eventPageId: Schema.optional(Schema.String),
-          page: Schema.optional(Schema.String),
         }),
       ),
     ),
   ),
-  adId: Schema.optional(Schema.String),
-  adTitle: Schema.optional(Schema.String),
-  startDate: Schema.optional(Schema.String),
-  endDate: Schema.optional(Schema.String),
 });
 
 export const dacsPageResponseSchema = Schema.Struct({
-  eventPageId: Schema.optional(Schema.String),
   contents: Schema.optional(
     Schema.mutable(
       Schema.Array(
@@ -107,7 +100,6 @@ export const dacsOfferDetailsSchema = Schema.Struct({
   endDate: Schema.optional(Schema.String),
   imageURL: Schema.optional(Schema.NullOr(Schema.String)),
   disclaimer: Schema.optional(Schema.NullOr(Schema.String)),
-  isShoppable: Schema.optional(Schema.Boolean),
 });
 
 export const dacsMapConfigSchema = Schema.Struct({
@@ -150,7 +142,6 @@ export const productSearchProductSchema = Schema.Struct({
   productId: Schema.optional(Schema.String),
   upc: Schema.optional(Schema.String),
   description: Schema.optional(Schema.String),
-  categories: Schema.optional(Schema.mutable(Schema.Array(Schema.String))),
   items: Schema.optional(Schema.mutable(Schema.Array(productSearchItemSchema))),
   images: Schema.optional(Schema.mutable(Schema.Array(productSearchImageSchema))),
 });
@@ -165,14 +156,10 @@ const normalizedDealSchema = Schema.Struct({
   details: Schema.optional(Schema.String),
   price: Schema.optional(Schema.String),
   savings: Schema.optional(Schema.String),
-  loyalty: Schema.optional(Schema.String),
-  department: Schema.optional(Schema.String),
   validFrom: Schema.optional(Schema.String),
   validTill: Schema.optional(Schema.String),
-  disclaimer: Schema.optional(Schema.String),
   imageUrl: Schema.optional(Schema.String),
   source: Schema.Literals(["search_api", "print"]),
-  rawType: Schema.optional(Schema.String),
   /** Identifies the ad offer that holds this deal's price. */
   offerGroupId: Schema.optional(Schema.String),
   /** When the price was read from the ad. Missing while it has not been. */
@@ -180,16 +167,7 @@ const normalizedDealSchema = Schema.Struct({
 });
 
 export const normalizedWeeklyDealsMetaSchema = Schema.Struct({
-  termCount: Schema.optional(
-    Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0)),
-  ),
-  pageCount: Schema.optional(
-    Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0)),
-  ),
   degraded: Schema.mutableKey(Schema.optional(Schema.Boolean)),
-  failedTermCount: Schema.mutableKey(
-    Schema.optional(Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0))),
-  ),
 });
 
 export const normalizedWeeklyDealsResultSchema = Schema.Struct({
@@ -207,38 +185,12 @@ export type NormalizedWeeklyDeal = (typeof normalizedDealSchema)["Type"];
 
 export type QfcDealsApiResponse = (typeof normalizedWeeklyDealsResultSchema)["Type"];
 
-/**
- * A cache entry may contain warnings written by the previous string-based
- * model.  Convert those records to an explicit legacy warning at the cache
- * boundary; every value returned from this parser is still normalized.
- */
-const cacheWarningSchema = Schema.Union([
-  weeklyDealWarningSchema,
-  Schema.String.pipe(
-    Schema.decodeTo(
-      weeklyDealWarningSchema,
-      SchemaTransformation.transform({
-        decode: (message): WeeklyDealWarning => ({
-          code: "legacy",
-          details: { message },
-        }),
-        encode: (warning) => String(warning.details?.message ?? ""),
-      }),
-    ),
-  ),
-]);
-
-export const cacheWeeklyDealsResultSchema = Schema.Struct({
-  ...normalizedWeeklyDealsResultSchema.fields,
-  warnings: Schema.mutable(Schema.Array(cacheWarningSchema)),
-});
-
 export const weeklyDealCacheEntrySchema = Schema.Struct({
   version: Schema.Literal(3),
   createdAt: Schema.Finite,
   freshUntil: Schema.Finite,
   staleUntil: Schema.Finite,
-  data: cacheWeeklyDealsResultSchema,
+  data: normalizedWeeklyDealsResultSchema,
 })
   .check(
     Schema.makeFilter(

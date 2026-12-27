@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { KvLike } from "@/utils/kv.js";
 
 type JsonValue = z.infer<ReturnType<typeof z.json>>;
 
@@ -116,35 +117,6 @@ class MemoryKv {
         (options?.expirationTtl ? Date.now() / 1000 + options.expirationTtl : undefined),
     );
   }
-  getWithMetadata(): never {
-    throw new Error("KV metadata is not configured in this test");
-  }
-  async delete(key: string): Promise<void> {
-    this.store.delete(key);
-    this.expirations.delete(key);
-  }
-  async list<Metadata = JsonValue>(
-    options: KVNamespaceListOptions = {},
-  ): Promise<KVNamespaceListResult<Metadata>> {
-    const names = [...this.store.keys()]
-      .filter((name) => name.startsWith(options.prefix ?? ""))
-      .filter((name) => {
-        const expiration = this.expirations.get(name);
-
-        return !expiration || expiration > Date.now() / 1000;
-      })
-      .toSorted();
-
-    const offset = Number(options.cursor ?? 0);
-    const limit = options.limit ?? 1000;
-
-    return {
-      keys: names.slice(offset, offset + limit).map((name) => ({ name })),
-      list_complete: offset + limit >= names.length,
-      cacheStatus: null,
-      cursor: offset + limit >= names.length ? "" : String(offset + limit),
-    };
-  }
 }
 
 export function memoryKv(store = new Map<string, string>()) {
@@ -153,8 +125,5 @@ export function memoryKv(store = new Map<string, string>()) {
   return {
     get: kv.get.bind(kv),
     put: kv.put.bind(kv),
-    getWithMetadata: kv.getWithMetadata.bind(kv),
-    delete: kv.delete.bind(kv),
-    list: kv.list.bind(kv),
-  } satisfies KVNamespace;
+  } satisfies KvLike;
 }

@@ -1,4 +1,4 @@
-import { CoercedNumber, strictStruct } from "../utils/schema.js";
+import { strictStruct } from "../utils/schema.js";
 import type { AppResultPayloads } from "../app-results.js";
 import { registerEffectAppTool } from "../utils/effect-mcp.js";
 import type { McpRegistration } from "../utils/effect-mcp.js";
@@ -16,7 +16,7 @@ import { resolveLocation } from "../utils/resolve-location.js";
 import type { PantryStore, PreferredLocationStore } from "../utils/shopping-store.js";
 import { APP_VIEW_URI } from "../utils/view-resource.js";
 import { getDealsForFlags, getPantryForFlags, itemFlagLabels } from "./item-flags.js";
-import { modalityEnum } from "./schemas.js";
+import { modalityEnum, wholeNumber } from "./schemas.js";
 
 export type ShopToolDependencies = {
   productClient: KrogerClients["productClient"];
@@ -36,9 +36,7 @@ export const shopForItemsInputSchema = strictStruct({
               description: "Search phrase including requested brand, size, or dietary needs",
             }),
           ),
-        quantity: CoercedNumber.check(Schema.isInt())
-          .check(Schema.isGreaterThanOrEqualTo(1))
-          .check(Schema.isLessThanOrEqualTo(999))
+        quantity: wholeNumber(999)
           .pipe(Schema.withDecodingDefaultType(Effect.sync(() => 1)))
           .pipe(Schema.annotateEncoded({ description: "Packages to buy, not units" })),
       }),

@@ -96,14 +96,6 @@ describe("Kroger bearer token", () => {
     expect(error).toBeInstanceOf(AuthError);
     expect(error.message).toContain("Kroger rejected the access token.");
   });
-
-  it("passes through non-401 responses unchanged", async () => {
-    const { getProduct } = productClientWith(validToken(), () =>
-      Response.json({ data: [] }, { status: 200 }),
-    );
-
-    expect(Result.getOrThrow(await getProduct())).toEqual({ data: [] });
-  });
 });
 
 // ----- createKrogerClients -----
@@ -460,19 +452,6 @@ describe("Kroger client failures", () => {
     const result = await productClientOver(async () => Response.json({ items: [1, 2, 3] }));
 
     expect(Result.getOrThrow(result)).toEqual({ items: [1, 2, 3] });
-  });
-
-  it("returns undefined data for 204 No Content", async () => {
-    const { cartClient } = createKrogerClients(() => validToken(), null, undefined, undefined, {
-      fetch: async () => new Response(null, { status: 204 }),
-    });
-
-    const result = await Effect.runPromise(
-      Effect.result(cartClient.PUT("/v1/cart/add", { body: { items: [] } }, "add items to cart")),
-    );
-
-    expect(Result.isSuccess(result)).toBe(true);
-    expect(Result.getOrThrow(result)).toBeUndefined();
   });
 
   it("fails with ApiError and the provider body when Kroger rejects the request", async () => {

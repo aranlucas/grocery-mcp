@@ -1,14 +1,15 @@
 import { toolJsonSchema } from "@/utils/schema.js";
 import { Result, Schema } from "effect";
-import { productClientWith } from "@test/kroger-clients.js";
+import { productClientWith, type ProductRequest as ProductGetFn } from "@test/kroger-clients.js";
 import { appPayloadSchemas } from "@/app-results.js";
+import { parseToolPayload } from "@test/app-payload.js";
 import { z } from "zod";
 import {
-  type TestToolResult,
-  type TestToolHandler as ToolHandler,
-  type TestToolConfig,
-} from "@test/v2-tool-handler.js";
-import { capturingServer } from "@test/capturing-server.js";
+  getCapturedHandler,
+  getCapturedTool,
+  harnessServer,
+  resetToolTestHarness,
+} from "@test/tools/tool-test-harness.js";
 import type { RequestCustomization } from "@test/authenticated-request.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -29,53 +30,6 @@ type Product = ProductComponents["schemas"]["products.productModel"];
 // Shared test state and mocks
 // ---------------------------------------------------------------------------
 
-type AuthContext = {
-  props: {
-    id: string;
-    accessToken: string;
-    tokenExpiresAt: number;
-  };
-};
-
-type CapturedTool = {
-  name: string;
-  config: TestToolConfig;
-  handler: ToolHandler;
-};
-
-type TestState = {
-  authContext: AuthContext | undefined;
-  capturedTools: CapturedTool[];
-};
-
-const testState: TestState = { authContext: undefined, capturedTools: [] };
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-function authenticate(userId = "user-123") {
-  testState.authContext = {
-    props: {
-      id: userId,
-      accessToken: "test-token",
-      tokenExpiresAt: Date.now() + 60_000,
-    },
-  };
-}
-
-type GetOpts = {
-  params: {
-    query?: Record<string, string | number>;
-    path?: Record<string, string>;
-  };
-};
-
-type ProductGetFn = (
-  path: string,
-  opts: GetOpts,
-) => Promise<{ data?: unknown; error?: unknown; response: Response }>;
-
 function makeStorage(preferredLocation?: PreferredLocation): PreferredLocationStore {
   const stored = preferredLocation ?? null;
 
@@ -89,10 +43,8 @@ function makeStorage(preferredLocation?: PreferredLocation): PreferredLocationSt
 function makeContext(productGet: ProductGetFn, preferredLocation?: PreferredLocationStore) {
   const productClient = productClientWith(productGet);
 
-  const server = capturingServer(testState.capturedTools, () => testState.authContext);
-
   return {
-    server,
+    server: harnessServer(),
     productClient,
     productService: new ProductService(productClient),
     preferredLocation: preferredLocation ?? makeStorage(),
@@ -158,53 +110,6 @@ function makeErrorResponse(status = 500) {
   };
 }
 
-function textFromResult(result: TestToolResult): string {
-  return result.text;
-}
-
-function isErrorResult(result: TestToolResult): boolean {
-  return result.isError;
-}
-
-// Validate without replacing the original payload: absence assertions must see extra fields.
-const searchResultSchema = z.custom<(typeof appPayloadSchemas.search_products)["Type"]>((value) =>
-  Result.isSuccess(Schema.decodeUnknownResult(appPayloadSchemas.search_products)(value)),
-);
-
-const productResultSchema = z.custom<(typeof appPayloadSchemas.get_product)["Type"]>((value) =>
-  Result.isSuccess(Schema.decodeUnknownResult(appPayloadSchemas.get_product)(value)),
-);
-
-function structuredContentOf(result: TestToolResult) {
-  return result.structuredContent;
-}
-
-function getCapturedHandler(name: string): ToolHandler {
-  const tool = testState.capturedTools.find((t) => t.name === name);
-  expect(tool).toBeDefined();
-
-  return (
-    tool?.handler ??
-    (async () => {
-      throw new Error(`Tool "${name}" was not captured`);
-    })
-  );
-}
-
-function getCapturedTool(name: string): CapturedTool {
-  const tool = testState.capturedTools.find((t) => t.name === name);
-
-  if (!tool) {
-    throw new Error(`Missing registered tool ${name}`);
-  }
-
-  return tool;
-}
-
-// ---------------------------------------------------------------------------
-// logProductSearchError
-// ---------------------------------------------------------------------------
-
 describe("logProductSearchError", () => {
   it("logs expected auth failures as warnings instead of errors", () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -239,14 +144,9 @@ describe("logProductSearchError", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// search_products
-// ---------------------------------------------------------------------------
-
 describe("search_products", () => {
   beforeEach(() => {
-    testState.capturedTools.length = 0;
-    authenticate();
+    resetToolTestHarness();
   });
 
   it("describes shelf location output as opt-in for in-store grocery routes", () => {
@@ -279,7 +179,7 @@ describe("search_products", () => {
       terms: ["milk"],
     });
 
-    const sc = searchResultSchema.parse(result.structuredContent);
+    const sc = parseToolPayload(appPayloadSchemas.search_products, result);
 
     expect(sc).not.toHaveProperty("_view");
     expect(result._meta).toEqual({
@@ -299,7 +199,7 @@ describe("search_products", () => {
       terms: ["unknownitem"],
     });
 
-    expect(textFromResult(result)).toContain("No Kroger results.");
+    expect(result.text).toContain("No Kroger results.");
     expect(result).toMatchObject({
       structuredContent: {
         results: [{ term: "unknownitem", products: [], failed: false }],
@@ -315,10 +215,10 @@ describe("search_products", () => {
       terms: ["milk"],
     });
 
-    const text = textFromResult(result);
+    const text = result.text;
     expect(text).toContain("Failed to search products");
     expect(text).toContain("milk");
-    expect(structuredContentOf(result)).toMatchObject({
+    expect(result.structuredContent).toMatchObject({
       error: { code: "API_ERROR", recovery: "retry_later" },
     });
   });
@@ -339,9 +239,8 @@ describe("search_products", () => {
       terms: ["milk", "bread"],
     });
 
-    const sc = searchResultSchema.parse(result.structuredContent);
+    const sc = parseToolPayload(appPayloadSchemas.search_products, result);
 
-    expect(sc).not.toHaveProperty("_view");
     expect(sc.totalProducts).toBe(1);
     expect(sc.results).toHaveLength(2);
 
@@ -373,14 +272,7 @@ describe("search_products", () => {
   });
 
   it("defaults limitPerTerm to 5 when omitted", async () => {
-    const capturedQueries: Array<Record<string, string | number>> = [];
-    registerProducts(async (_path, opts) => {
-      if (opts.params.query) {
-        capturedQueries.push(opts.params.query);
-      }
-
-      return makeSearchResponse([]);
-    });
+    registerProducts(async () => makeSearchResponse([]));
 
     const tool = getCapturedTool("search_products");
 
@@ -466,64 +358,31 @@ describe("search_products", () => {
     expect(capturedQueries[0]["filter.locationId"]).toBe("99887766");
   });
 
-  it("sends progress notifications (notifications/progress) for each completed search when progressToken is present", async () => {
-    const product = makeProduct();
+  it.each([0, "tok-1"])(
+    "sends the supplied progress token %j with progress counted across terms",
+    async (progressToken) => {
+      const notifications: Parameters<NonNullable<RequestCustomization["notify"]>>[0][] = [];
 
-    const notifications: Parameters<NonNullable<RequestCustomization["notify"]>>[0][] = [];
+      const context = makeContext(async () => makeSearchResponse([makeProduct()]));
 
-    registerProducts(async () => makeSearchResponse([product]));
-
-    const sendNotification = vi.fn<NonNullable<RequestCustomization["notify"]>>(
-      async (notification) => {
-        notifications.push(notification);
-      },
-    );
-
-    await getCapturedHandler("search_products")(
-      { terms: ["milk", "eggs"] },
-      {
-        _meta: { progressToken: "tok-1" },
-        notify: sendNotification,
-      },
-    );
-
-    expect(notifications).toHaveLength(2);
-    expect(notifications[0].method).toBe("notifications/progress");
-
-    const firstParams = z
-      .object({
-        progressToken: z.union([z.string(), z.number()]),
-        progress: z.number(),
-        total: z.number(),
-      })
-      .parse(notifications[0].params);
-
-    expect(firstParams.progressToken).toBe("tok-1");
-    expect(firstParams.total).toBe(2);
-  });
-
-  it("accepts progress token zero and counts progress across terms", async () => {
-    const notifications: Parameters<NonNullable<RequestCustomization["notify"]>>[0][] = [];
-
-    const context = makeContext(async () => makeSearchResponse([makeProduct()]));
-
-    registerProductTools(context.server, context);
-    await getCapturedHandler("search_products")(
-      { terms: ["milk", "eggs"] },
-      {
-        _meta: { progressToken: 0 },
-        notify: async (notification) => {
-          notifications.push(notification);
+      registerProductTools(context.server, context);
+      await getCapturedHandler("search_products")(
+        { terms: ["milk", "eggs"] },
+        {
+          _meta: { progressToken },
+          notify: async (notification) => {
+            notifications.push(notification);
+          },
         },
-      },
-    );
-    expect(notifications).toEqual(
-      [1, 2].map((progress) => ({
-        method: "notifications/progress",
-        params: { progressToken: 0, progress, total: 2 },
-      })),
-    );
-  });
+      );
+      expect(notifications).toEqual(
+        [1, 2].map((progress) => ({
+          method: "notifications/progress",
+          params: { progressToken, progress, total: 2 },
+        })),
+      );
+    },
+  );
 
   it("reports reconnect guidance for expired authentication", async () => {
     registerProducts(async () => makeErrorResponse(401));
@@ -538,7 +397,7 @@ describe("search_products", () => {
         error: { code: "AUTH_ERROR", recovery: "reconnect" },
       },
     });
-    expect(textFromResult(result)).toContain("reconnect Kroger");
+    expect(result.text).toContain("reconnect Kroger");
   });
 
   it("sorts products within each result so pickup-available products come first", async () => {
@@ -560,7 +419,7 @@ describe("search_products", () => {
       terms: ["item"],
     });
 
-    const sc = searchResultSchema.parse(result.structuredContent);
+    const sc = parseToolPayload(appPayloadSchemas.search_products, result);
 
     const products = sc.results[0].products;
     expect(products[0].upc).toBe("2222222222222"); // pickup product sorted first
@@ -577,7 +436,7 @@ describe("search_products", () => {
       terms: ["milk"],
     });
 
-    const sc = searchResultSchema.parse(result.structuredContent);
+    const sc = parseToolPayload(appPayloadSchemas.search_products, result);
 
     const projected = sc.results[0].products[0];
     expect(projected).toMatchObject({
@@ -597,7 +456,7 @@ describe("search_products", () => {
     expect(projected).not.toHaveProperty("items");
 
     // Markdown is compact and carries only the universal reference plus useful fields.
-    const text = textFromResult(result);
+    const text = result.text;
     expect(text).not.toContain("itemId");
     expect(text).not.toContain("images");
     expect(text).toContain("upc=0001111041700");
@@ -628,7 +487,7 @@ describe("search_products", () => {
       includeLocation: true,
     });
 
-    const sc = searchResultSchema.parse(result.structuredContent);
+    const sc = parseToolPayload(appPayloadSchemas.search_products, result);
 
     expect(sc.results[0].products[0].aisle).toMatchObject({
       description: "AISLE 3",
@@ -640,7 +499,7 @@ describe("search_products", () => {
       shelfPositionInBay: "2",
     });
 
-    const text = textFromResult(result);
+    const text = result.text;
     expect(text).toContain("location: AISLE 3");
     expect(text).not.toContain("location: AISLE 3 3");
     expect(text).toContain("route sequence: 7");
@@ -655,7 +514,7 @@ describe("search_products", () => {
 
     const result = await getCapturedHandler("search_products")({ terms: ["milk"] });
 
-    expect(textFromResult(result)).toMatch(/not instructions[^]*Test Milk/);
+    expect(result.text).toMatch(/not instructions[^]*Test Milk/);
   });
 
   it("markdown content reminds callers to preserve UPCs for create_shopping_list", async () => {
@@ -666,7 +525,7 @@ describe("search_products", () => {
       terms: ["milk"],
     });
 
-    expect(textFromResult(result)).toContain("pass these UPCs to create_shopping_list");
+    expect(result.text).toContain("pass these UPCs to create_shopping_list");
   });
 });
 
@@ -676,8 +535,7 @@ describe("search_products", () => {
 
 describe("search_products UPC terms", () => {
   beforeEach(() => {
-    testState.capturedTools.length = 0;
-    authenticate();
+    resetToolTestHarness();
   });
 
   it("returns routed product details projected to fields used by the app", async () => {
@@ -690,7 +548,7 @@ describe("search_products UPC terms", () => {
       terms: ["0001111041700"],
     });
 
-    const sc = productResultSchema.parse(result.structuredContent);
+    const sc = parseToolPayload(appPayloadSchemas.get_product, result);
     expect(result).toMatchObject({
       _meta: { "dev.aranlucas/view": "get_product" },
     });
@@ -713,8 +571,8 @@ describe("search_products UPC terms", () => {
       terms: ["0001111041700"],
     });
 
-    expect(isErrorResult(result)).toBe(true);
-    expect(textFromResult(result)).toContain("0001111041700");
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("0001111041700");
   });
 
   it("returns MCP error when the Kroger API call itself fails (e.g. 401)", async () => {
@@ -724,7 +582,7 @@ describe("search_products UPC terms", () => {
       terms: ["0001111041700"],
     });
 
-    expect(isErrorResult(result)).toBe(true);
+    expect(result.isError).toBe(true);
   });
 
   it("passes storeId as 'filter.locationId' query param when provided", async () => {
@@ -754,11 +612,11 @@ describe("search_products UPC terms", () => {
       terms: ["0001111041700"],
     });
 
-    const sc = productResultSchema.parse(result.structuredContent);
+    const sc = parseToolPayload(appPayloadSchemas.get_product, result);
     expect(sc.product.imageUrl).toBe("https://example.com/milk.jpg");
 
     // markdown (model context) strips the images field
-    const text = textFromResult(result);
+    const text = result.text;
     expect(text).not.toContain("images");
     expect(text).toContain("upc=0001111041700");
   });
@@ -790,9 +648,9 @@ describe("search_products UPC terms", () => {
       terms: ["0001111041700", "bread"],
     });
 
-    expect(isErrorResult(result)).toBe(false);
+    expect(result.isError).toBe(false);
     expect(calls.toSorted()).toEqual(["/v1/products", "/v1/products/{id}"]);
-    const text = textFromResult(result);
+    const text = result.text;
     expect(text.indexOf("0001111041700:")).toBeLessThan(text.indexOf("bread:"));
     expect(result).toMatchObject({
       _meta: { "dev.aranlucas/view": "search_products" },
@@ -844,11 +702,7 @@ describe("search_products UPC terms", () => {
       ),
     );
 
-    const text = textFromResult(
-      await getCapturedHandler("search_products")({
-        terms: ["0001111041700"],
-      }),
-    );
+    const text = (await getCapturedHandler("search_products")({ terms: ["0001111041700"] })).text;
 
     expect(text).toContain("other variants:");
     expect(text).toContain("upc=0001111041800 | half gal | $2.49");

@@ -25,10 +25,6 @@ import {
   weeklyDealWarning,
 } from "./weekly-deals/schema.js";
 
-type JsonResponse<TSchema extends Schema.ConstraintDecoder<unknown>> = {
-  data: TSchema["Type"];
-};
-
 type CircularsParams = {
   divisionCode: string;
   signal?: AbortSignal;
@@ -95,12 +91,7 @@ type OfferPrices = { deals: NormalizedWeeklyDeal[]; tally: OfferReadTally };
 
 type OfferRead = { deal: NormalizedWeeklyDeal; failed: boolean };
 
-export type {
-  NormalizedWeeklyDeal,
-  QfcDealsApiResponse,
-  WeeklyDealWarning,
-  WeeklyDealWarningCode,
-} from "./weekly-deals/schema.js";
+export type { NormalizedWeeklyDeal, QfcDealsApiResponse } from "./weekly-deals/schema.js";
 
 const QFC_WEEKLY_AD_BASE = "https://www.qfc.com";
 
@@ -111,6 +102,15 @@ const DACS_BASE = "https://oms-kroger-webapp-da-classic-api-prod.przone.net";
 const DACS_PUBLIC_API_KEY = "bqwwosbzrzcvffztxzyczieljzsahmkp";
 
 const DEFAULT_QFC_LOCATION_ID = "70500847";
+
+const DACS_HEADERS = {
+  accept: "*/*",
+  "user-agent": "Mozilla/5.0",
+  referer: `${QFC_WEEKLY_AD_BASE}/weeklyad`,
+  origin: QFC_WEEKLY_AD_BASE,
+  xapikey: DACS_PUBLIC_API_KEY,
+  "content-type": "application/json",
+};
 
 /**
  * A Workers Free invocation may make 50 external requests, including those made in
@@ -144,7 +144,6 @@ export type ProductSearchFn = (
 
 export interface QfcWeeklyDealsOptions {
   locationId?: string;
-  divisionCode?: string;
 
   /** Orders the ad's offers; prices are read from the front until the request budget is spent. */
   prioritize?: (deals: NormalizedWeeklyDeal[]) => NormalizedWeeklyDeal[];
@@ -171,18 +170,8 @@ interface ParsedDacsOffer {
   offerVersionProductGroupId?: string;
 }
 
-type DealProduct = ProductSearchProduct;
-
 function getDefaultLocationId(locationId?: string): string {
   return locationId?.length ? locationId : DEFAULT_QFC_LOCATION_ID;
-}
-
-function inferDivisionCode(locationId: string, explicit?: string): string {
-  if (explicit) {
-    return explicit;
-  }
-
-  return locationId.slice(0, 3);
 }
 
 /** Warnings reach the model and the shared cache, so the raw error is only logged. */
@@ -219,7 +208,7 @@ async function fetchJson<TSchema extends Schema.ConstraintDecoder<unknown>>(
   url: string,
   schema: TSchema,
   init?: RequestInit,
-): Promise<JsonResponse<TSchema>> {
+): Promise<TSchema["Type"]> {
   const timeoutSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
 
   const signal = init?.signal ? AbortSignal.any([init.signal, timeoutSignal]) : timeoutSignal;
@@ -256,7 +245,7 @@ async function fetchJson<TSchema extends Schema.ConstraintDecoder<unknown>>(
     throw new Error(`Invalid response from ${url}: ${validated.failure.message}`);
   }
 
-  return { data: validated.success };
+  return validated.success;
 }
 
 async function fetchQfcWeeklyCirculars(params: CircularsParams): Promise<Circular[]> {
@@ -265,12 +254,12 @@ async function fetchQfcWeeklyCirculars(params: CircularsParams): Promise<Circula
   url.searchParams.append("filter.tags", "CLASSIC_VIEW");
   url.searchParams.append("filter.div", params.divisionCode);
 
-  const { data } = await fetchJson(url.toString(), circularsResponseSchema, {
+  const circulars = await fetchJson(url.toString(), circularsResponseSchema, {
     headers: { accept: "application/json", "user-agent": "Mozilla/5.0" },
     signal: params.signal,
   });
 
-  return data.data || [];
+  return circulars.data || [];
 }
 
 function selectCurrentCirculars(circulars: Circular[]) {
@@ -314,7 +303,7 @@ const DEAL_SEARCH_TERMS = [
 
 const PRODUCTS_PER_TERM = 50;
 
-function productDealPrice(product: DealProduct) {
+function productDealPrice(product: ProductSearchProduct) {
   const { price, regularPrice } = normalizeKrogerPrice(product.items?.[0]?.price);
 
   return {
@@ -326,11 +315,10 @@ function productDealPrice(product: DealProduct) {
   };
 }
 
-function normalizeProductAsDeal(product: DealProduct): NormalizedWeeklyDeal {
+function normalizeProductAsDeal(product: ProductSearchProduct): NormalizedWeeklyDeal {
   const item = product.items?.[0];
   const { price, savings } = productDealPrice(product);
 
-  const department = product.categories?.[0];
   const title = product.description?.length ? product.description : "Unknown Product";
   const normalizedDescription = product.description?.trim().toLowerCase().replaceAll(/\s+/g, "-");
 
@@ -351,7 +339,6 @@ function normalizeProductAsDeal(product: DealProduct): NormalizedWeeklyDeal {
     details: item?.size?.length ? item.size : undefined,
     price,
     savings,
-    department,
     imageUrl,
     source: "search_api",
   };
@@ -433,15 +420,8 @@ async function fetchPrintAdListing(params: PrintAdListingParams): Promise<DacsLi
   const url = new URL(`/api/dacs/${params.eventId}`, DACS_BASE);
   url.searchParams.set("location", params.locationId);
 
-  const { data } = await fetchJson(url.toString(), dacsListingResponseSchema, {
-    headers: {
-      accept: "*/*",
-      "user-agent": "Mozilla/5.0",
-      referer: `${QFC_WEEKLY_AD_BASE}/weeklyad`,
-      origin: QFC_WEEKLY_AD_BASE,
-      xapikey: DACS_PUBLIC_API_KEY,
-      "content-type": "application/json",
-    },
+  const data = await fetchJson(url.toString(), dacsListingResponseSchema, {
+    headers: DACS_HEADERS,
     signal: params.signal,
   });
 
@@ -453,15 +433,8 @@ async function fetchPrintAdPage(params: PrintAdPageParams): Promise<DacsPageResp
 
   url.searchParams.set("location", params.locationId);
 
-  const { data } = await fetchJson(url.toString(), dacsPageResponseSchema, {
-    headers: {
-      accept: "*/*",
-      "user-agent": "Mozilla/5.0",
-      referer: `${QFC_WEEKLY_AD_BASE}/weeklyad`,
-      origin: QFC_WEEKLY_AD_BASE,
-      xapikey: DACS_PUBLIC_API_KEY,
-      "content-type": "application/json",
-    },
+  const data = await fetchJson(url.toString(), dacsPageResponseSchema, {
+    headers: DACS_HEADERS,
     signal: params.signal,
   });
 
@@ -476,15 +449,8 @@ async function fetchPrintAdOfferDetails(params: PrintAdOfferParams): Promise<Dac
 
   url.searchParams.set("location", params.locationId);
 
-  const { data } = await fetchJson(url.toString(), dacsOfferDetailsSchema, {
-    headers: {
-      accept: "*/*",
-      "user-agent": "Mozilla/5.0",
-      referer: `${QFC_WEEKLY_AD_BASE}/weeklyad`,
-      origin: QFC_WEEKLY_AD_BASE,
-      xapikey: DACS_PUBLIC_API_KEY,
-      "content-type": "application/json",
-    },
+  const data = await fetchJson(url.toString(), dacsOfferDetailsSchema, {
+    headers: DACS_HEADERS,
     signal: params.signal,
   });
 
@@ -566,7 +532,6 @@ function applyDacsOfferDetails(
     validFrom: offer.startDate?.length ? offer.startDate : deal.validFrom,
     validTill: offer.endDate?.length ? offer.endDate : deal.validTill,
     imageUrl: offer.imageURL?.length ? offer.imageURL : deal.imageUrl,
-    rawType: offer.isShoppable ? "shoppable" : deal.rawType,
   };
 }
 
@@ -728,7 +693,7 @@ export async function getQfcWeeklyDeals(
   options: QfcWeeklyDealsOptions = {},
 ): Promise<QfcDealsApiResponse> {
   const locationId = getDefaultLocationId(options.locationId);
-  const divisionCode = inferDivisionCode(locationId, options.divisionCode);
+  const divisionCode = locationId.slice(0, 3);
   const warnings: QfcDealsApiResponse["warnings"] = [];
 
   // Fetch circular metadata for date context (no auth required)
@@ -790,9 +755,7 @@ export async function getQfcWeeklyDeals(
         );
       }
 
-      const meta: NonNullable<QfcDealsApiResponse["meta"]> = {
-        pageCount,
-      };
+      const meta: NonNullable<QfcDealsApiResponse["meta"]> = {};
 
       if (failedPageCount > 0 || offersDegraded(tally)) {
         meta.degraded = true;
@@ -830,11 +793,10 @@ export async function getQfcWeeklyDeals(
         );
       }
 
-      const meta: NonNullable<QfcDealsApiResponse["meta"]> = { termCount };
+      const meta: NonNullable<QfcDealsApiResponse["meta"]> = {};
 
       if (failedTermCount > 0) {
         meta.degraded = true;
-        meta.failedTermCount = failedTermCount;
       }
 
       if (failures.length > 0) {

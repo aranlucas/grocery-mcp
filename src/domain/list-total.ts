@@ -1,5 +1,9 @@
 type PricedQuantity = { quantity: number; price?: number };
 
+export function formatMoney(value: number): string {
+  return `$${value.toFixed(2)}`;
+}
+
 export function estimateListTotal(items: ReadonlyArray<PricedQuantity>) {
   let total = 0;
   let pricedCount = 0;

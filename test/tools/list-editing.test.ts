@@ -509,4 +509,21 @@ describe("shopping list editing tools", () => {
     expect(result.text).toContain(`itemId=${list.items[0].id} Milk`);
     expect((await read())?.items).toEqual(list.items);
   });
+
+  it("applies two changes to one item when expectedVersion is given", async () => {
+    const { list, update, read } = await setupEdit([{ productName: "Milk", quantity: 1 }]);
+    const [milk] = list.items;
+
+    const result = await update({
+      listId: list.id,
+      expectedVersion: list.version,
+      change: [
+        { itemId: milk.id, quantity: 3 },
+        { itemId: milk.id, notes: "Whole" },
+      ],
+    });
+
+    expect(result.isError).toBe(false);
+    expect((await read())?.items[0]).toMatchObject({ quantity: 3, notes: "Whole" });
+  });
 });

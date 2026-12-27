@@ -5,7 +5,6 @@
 @theme inline {
   --color-secondary-hover: color-mix(in oklch, var(--color-secondary), var(--color-foreground) 5%);
   --grid-template-columns-icon-content: auto 1fr;
-  --grid-template-columns-card-action: 1fr auto;
   --grid-template-rows-card-description: auto auto;
 }
 

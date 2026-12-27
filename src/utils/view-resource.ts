@@ -16,14 +16,8 @@ Error loading view</div></body></html>`;
 
 async function loadViewHtml(env: Pick<Env, "ASSETS">, htmlPath: string): Promise<string> {
   try {
-    const assets = env.ASSETS;
-
-    if (!assets) {
-      throw new Error("ASSETS binding not available");
-    }
-
     const url = new URL(htmlPath, `https://${VIEW_ASSETS_HOST}`);
-    const response = await assets.fetch(new Request(url.toString()));
+    const response = await env.ASSETS.fetch(new Request(url.toString()));
 
     if (!response.ok) {
       throw new Error(`Failed to fetch view HTML: ${response.status}`);

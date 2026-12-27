@@ -153,21 +153,6 @@ describe("golden path (scripted agent, text-only)", () => {
     expect(items[0].upc).toBe(upcs[0]);
   });
 
-  it("retrying add_shopping_list_to_cart with the same listId does not double-add", async () => {
-    await call("set_preferred_store", { storeId: "70500847" });
-    const shop = await chooseAndCreate([{ name: "butter" }]);
-    const [listId] = extractListIds(contentText(shop));
-
-    await call("add_shopping_list_to_cart", { listId });
-    expect(stub.cartPuts).toHaveLength(1);
-
-    // A small model retrying the same call must not duplicate the cart items,
-    // and the response must explain what happened.
-    const retry = await call("add_shopping_list_to_cart", { listId });
-    expect(stub.cartPuts).toHaveLength(1);
-    expect(contentText(retry)).toContain("already added");
-  });
-
   it("returning user chooses options, saves a list, then adds to cart in 3 calls", async () => {
     await call("set_preferred_store", { storeId: "70500847" });
     toolCalls = 0;

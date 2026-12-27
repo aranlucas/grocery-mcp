@@ -206,46 +206,25 @@ function toStoredItems(
   return Effect.map(productService.enrichProductNames(missingUpcs), (names) => {
     const nameByUpc = new Map(missingUpcs.map((upc, index) => [upc, names[index]]));
 
-    return items.map((item) => {
-      const stored: ShoppingListItem = {
-        productName: item.productName ?? (item.upc ? (nameByUpc.get(item.upc) ?? item.upc) : ""),
-        quantity: item.quantity,
-      };
-
-      if (item.upc !== undefined) {
-        stored.upc = item.upc;
-      }
-
-      if (item.notes !== undefined) {
-        stored.notes = item.notes;
-      }
-
-      if (item.price !== undefined) {
-        stored.price = item.price;
-      }
-
-      return stored;
-    });
+    return items.map((item) => ({
+      ...item,
+      productName: item.productName ?? (item.upc ? (nameByUpc.get(item.upc) ?? item.upc) : ""),
+    }));
   });
 }
 
-export type CreateShoppingListResult = { listId: string; list: ShoppingList };
+/** Reads a list, or fails with a not-found error that tells the model how to find the listId. */
+export const readList = Effect.fnUntraced(function* (store: ShoppingListStore, listId: string) {
+  const list = yield* store.get(listId).pipe(storage("read shopping list"));
 
-/**
- * Persists a list and returns the storage-owned id shown to the model. The
- * storage creates the durable id, so the returned record is authoritative.
- */
-export function createShoppingListRecord(
-  shoppingList: ShoppingListStore,
-  name: string,
-  items: ShoppingListItem[],
-  householdId?: string,
-): Effect.Effect<CreateShoppingListResult, AppError> {
-  return shoppingList.create({ name, items, householdId }).pipe(
-    storage("create shopping list"),
-    Effect.map((list) => ({ listId: list.id, list })),
-  );
-}
+  if (!list) {
+    return yield* Effect.fail(
+      notFoundError(`No list with listId=${listId}. Call get_shopping_list with no listId.`),
+    );
+  }
+
+  return list;
+});
 
 export function shoppingListViewResult(list: ShoppingList, text: string) {
   return {
@@ -337,18 +316,6 @@ export function registerShoppingListTools(
     shoppingList,
   }: ShoppingListToolDependencies,
 ): void {
-  const readList = Effect.fnUntraced(function* (listId: string) {
-    const list = yield* shoppingList.get(listId).pipe(storage("read shopping list"));
-
-    if (!list) {
-      return yield* Effect.fail(
-        notFoundError(`No list with listId=${listId}. Call get_shopping_list with no listId.`),
-      );
-    }
-
-    return list;
-  });
-
   registerEffectAppTool(
     server,
     "create_shopping_list",
@@ -370,12 +337,14 @@ export function registerShoppingListTools(
         yield* getProps;
 
         const enrichedItems = sourceListId
-          ? (yield* readList(sourceListId)).items.map(({ productName, quantity, upc, notes }) => ({
-              productName,
-              quantity,
-              upc,
-              notes,
-            }))
+          ? (yield* readList(shoppingList, sourceListId)).items.map(
+              ({ productName, quantity, upc, notes }) => ({
+                productName,
+                quantity,
+                upc,
+                notes,
+              }),
+            )
           : yield* toStoredItems(productService, items ?? []);
 
         // Best-effort pantry/deal flags (see item-flags.ts): a storage/cache
@@ -407,16 +376,13 @@ export function registerShoppingListTools(
           })
           .join("\n");
 
-        const { listId, list } = yield* createShoppingListRecord(
-          shoppingList,
-          listName,
-          enrichedItems,
-          householdId,
-        );
+        const list = yield* shoppingList
+          .create({ name: listName, items: enrichedItems, householdId })
+          .pipe(storage("create shopping list"));
 
         return shoppingListViewResult(
           list,
-          `Created shopping list "${listName}" with ${formatListSize(enrichedItems)}. listId=${listId}\n\n${withRetailerNotice(lines, enrichedItems, lines.includes(RELATED_AD))}`,
+          `Created shopping list "${listName}" with ${formatListSize(enrichedItems)}. listId=${list.id}\n\n${withRetailerNotice(lines, enrichedItems, lines.includes(RELATED_AD))}`,
         );
       }),
   );
@@ -481,7 +447,7 @@ export function registerShoppingListTools(
           resolvedId = matches[0].id;
         }
 
-        const list = yield* readList(resolvedId);
+        const list = yield* readList(shoppingList, resolvedId);
 
         return shoppingListViewResult(list, describeList(list));
       }),

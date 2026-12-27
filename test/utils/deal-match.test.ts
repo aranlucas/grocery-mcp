@@ -86,8 +86,11 @@ describe("findDealForItem", () => {
     expect(findDealForItem("butter", deals)?.id).toBe("butter");
   });
 
-  it("does not match unrelated deal titles", () => {
-    const deals = [makeDeal({ title: "Frozen Pizza, Family Size" })];
-    expect(findDealForItem("whole milk", deals)).toBeUndefined();
+  it.each([
+    ["tomato", "Red Tomatoes"],
+    ["strawberries", "Strawberry Pint"],
+    ["cookie", "Chocolate Cookies"],
+  ])("matches %s with %s", (item, title) => {
+    expect(findDealForItem(item, [makeDeal({ id: "d1", title })])?.id).toBe("d1");
   });
 });

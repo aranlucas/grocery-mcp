@@ -5,7 +5,8 @@ export const CoercedNumber = Schema.Union([Schema.Finite, Schema.String]).pipe(
   Schema.decodeTo(
     Schema.Finite,
     SchemaTransformation.transform<number, number | string>({
-      decode: Number,
+      // A blank string is not a number: Number("") is 0, which would delete a pantry row.
+      decode: (value) => (String(value).trim() === "" ? Number.NaN : Number(value)),
       encode: (value) => value,
     }),
   ),

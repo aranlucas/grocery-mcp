@@ -1,24 +1,25 @@
 import { Result, Schema } from "effect";
 import { fromPromises, type PromisePort } from "@test/promise-ports.js";
-import {
-  type TestToolResult,
-  type TestToolHandler as ToolHandler,
-  type TestToolConfig,
-} from "@test/v2-tool-handler.js";
 import { cartClient } from "@test/kroger-clients.js";
 import { z } from "zod";
 import { strictFake } from "@test/strict-fake.js";
-import { capturingServer } from "@test/capturing-server.js";
+import {
+  getCapturedHandler,
+  harnessServer,
+  resetToolTestHarness,
+  unauthenticate,
+} from "@test/tools/tool-test-harness.js";
 import { appPayloadSchemas } from "@/app-results.js";
+import { parseToolPayload } from "@test/app-payload.js";
 
 import { cartOperationStore } from "@test/cart-operation-store.js";
+import type { CartOperationStore } from "@/cart-operations.js";
 import type { McpRegistration } from "@/utils/effect-mcp.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { KrogerClients } from "@/services/kroger/client.js";
 import type { ShoppingStore } from "@/utils/shopping-store.js";
 import type { PreferredLocation, ShoppingList } from "@/domain/shopping.js";
-import type { CartStore } from "@/utils/cart-store.js";
 
 import {
   addShoppingListToCartInputSchema,
@@ -31,33 +32,10 @@ interface CartPutConfig {
 }
 
 interface CartToolContext {
-  carts: CartStore;
+  carts: CartOperationStore;
   cartClient: KrogerClients["cartClient"];
-  storage: PromisePort<ShoppingStore> & CartStore;
+  storage: CartTestStorage;
 }
-
-type AuthContext = {
-  props: {
-    id: string;
-    accessToken: string;
-    tokenExpiresAt: number;
-  };
-};
-
-type CapturedTool = {
-  name: string;
-  config: TestToolConfig;
-  handler: ToolHandler;
-};
-
-type TestState = {
-  authContext: AuthContext | undefined;
-  capturedTools: CapturedTool[];
-};
-
-const testState: TestState = { authContext: undefined, capturedTools: [] };
-
-// --- Helpers ---
 
 const USER_ID = "user-123";
 
@@ -66,39 +44,6 @@ const SESSION_ID = "session-1";
 const SHORT_LIST_ID = "list_abc12345";
 
 const LOCATION_ID = "70500847";
-
-function authenticate(userId = USER_ID) {
-  testState.authContext = {
-    props: {
-      id: userId,
-      accessToken: "test-token",
-      tokenExpiresAt: Date.now() + 60_000,
-    },
-  };
-}
-
-function unauthenticate() {
-  testState.authContext = undefined;
-}
-
-function textFromResult(result: TestToolResult): string {
-  return result.text;
-}
-
-function isErrorResult(result: TestToolResult): boolean {
-  return result.isError;
-}
-
-const cartResultSchema = z.custom<(typeof appPayloadSchemas.add_shopping_list_to_cart)["Type"]>(
-  (value) =>
-    Result.isSuccess(
-      Schema.decodeUnknownResult(appPayloadSchemas.add_shopping_list_to_cart)(value),
-    ),
-);
-
-function structuredContent(result: TestToolResult) {
-  return cartResultSchema.parse(result.structuredContent);
-}
 
 function listFixture(overrides: Partial<ShoppingList> = {}): ShoppingList {
   return {
@@ -128,6 +73,12 @@ function listFixture(overrides: Partial<ShoppingList> = {}): ShoppingList {
   };
 }
 
+interface CartJournalStorage {
+  operations: CartOperationStore;
+}
+
+type CartTestStorage = PromisePort<ShoppingStore> & CartJournalStorage;
+
 type PutOptions = { body: unknown; headers: Record<string, string> };
 
 type PutCall = { path: string; options: PutOptions };
@@ -135,35 +86,25 @@ type PutCall = { path: string; options: PutOptions };
 function makeStorage(
   storedList: ShoppingList | null = null,
   storedLocation: PreferredLocation | null = null,
-): PromisePort<ShoppingStore> & CartStore {
-  return strictFake<PromisePort<ShoppingStore> & CartStore>({
-    pantry: strictFake<PromisePort<ShoppingStore>["pantry"]>({}),
-    equipment: strictFake<PromisePort<ShoppingStore>["equipment"]>({}),
-    orderHistory: strictFake<PromisePort<ShoppingStore>["orderHistory"]>({}),
+): CartTestStorage {
+  return strictFake<CartTestStorage>({
     preferredLocation: strictFake<PromisePort<ShoppingStore>["preferredLocation"]>({
       get: async () => storedLocation,
-      set: async () => {},
     }),
     shoppingList: strictFake<PromisePort<ShoppingStore>["shoppingList"]>({
       get: async (id: string) => (id === SHORT_LIST_ID ? storedList : null),
-      create: async () => storedList ?? listFixture(),
     }),
     operations: cartOperationStore(),
   });
 }
 
-function makeContext(
-  storage?: PromisePort<ShoppingStore> & CartStore,
-  putConfig: CartPutConfig = { status: 204 },
-) {
+function makeContext(storage?: CartTestStorage, putConfig: CartPutConfig = { status: 204 }) {
   const putCalls: PutCall[] = [];
 
   const actualStorage = storage ?? makeStorage(listFixture(), null);
 
-  const server = capturingServer(testState.capturedTools, () => testState.authContext);
-
   const context = {
-    server,
+    server: harnessServer(),
     cartClient: cartClient(async (request) => {
       const url = new URL(request.url);
 
@@ -185,7 +126,7 @@ function makeContext(
       throw new Error(`Unexpected cart method: ${request.method}`);
     }),
     storage: actualStorage,
-    carts: actualStorage,
+    carts: actualStorage.operations,
   };
 
   return { context, putCalls };
@@ -202,23 +143,9 @@ function registerCartTools(server: McpRegistration, context: CartToolContext) {
   });
 }
 
-function getCapturedHandler(name: string): ToolHandler {
-  const tool = testState.capturedTools.find((captured) => captured.name === name);
-
-  expect(tool).toBeDefined();
-
-  return (
-    tool?.handler ??
-    (async () => {
-      throw new Error(`Tool ${name} was not captured`);
-    })
-  );
-}
-
 describe("add_shopping_list_to_cart tool", () => {
   beforeEach(() => {
-    testState.capturedTools.length = 0;
-    authenticate();
+    resetToolTestHarness();
   });
 
   describe("listId happy path", () => {
@@ -248,19 +175,18 @@ describe("add_shopping_list_to_cart tool", () => {
         storeId: LOCATION_ID,
       });
 
-      expect(isErrorResult(result)).toBe(false);
-      expect(result).not.toHaveProperty("inputRequests");
-      expect(textFromResult(result)).toContain("1 line item(s), 2 package(s)");
-      expect(textFromResult(result)).toContain("for PICKUP");
-      expect(textFromResult(result)).toContain(`storeId=${LOCATION_ID}`);
-      expect(textFromResult(result)).toContain("Tuesday Dinner");
+      expect(result.isError).toBe(false);
+      expect(result.text).toContain("1 line item(s), 2 package(s)");
+      expect(result.text).toContain("for PICKUP");
+      expect(result.text).toContain(`storeId=${LOCATION_ID}`);
+      expect(result.text).toContain("Tuesday Dinner");
       expect(putCalls).toHaveLength(1);
       expect(putCalls[0]?.path).toBe("/v1/cart/add");
       expect(putCalls[0]?.options.body).toEqual({
         items: [{ upc: "0001111042578", quantity: 2, modality: "PICKUP" }],
       });
 
-      const sc = structuredContent(result);
+      const sc = parseToolPayload(appPayloadSchemas.add_shopping_list_to_cart, result);
       expect(result).toMatchObject({
         _meta: { "dev.aranlucas/view": "add_shopping_list_to_cart" },
       });
@@ -286,8 +212,8 @@ describe("add_shopping_list_to_cart tool", () => {
         storeId: LOCATION_ID,
       });
 
-      expect(isErrorResult(result)).toBe(true);
-      expect(textFromResult(result)).toContain("Could not claim cart operation");
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain("Could not claim cart operation");
       expect(putCalls).toHaveLength(0);
     });
 
@@ -301,7 +227,7 @@ describe("add_shopping_list_to_cart tool", () => {
       );
 
       expect(putCalls).toHaveLength(1);
-      expect(results.some((result) => !isErrorResult(result))).toBe(true);
+      expect(results.some((result) => !result.isError)).toBe(true);
     });
 
     it("returns needs_match when a list has no Kroger products", async () => {
@@ -324,9 +250,9 @@ describe("add_shopping_list_to_cart tool", () => {
         storeId: LOCATION_ID,
       });
 
-      expect(isErrorResult(result)).toBe(false);
+      expect(result.isError).toBe(false);
       expect(putCalls).toHaveLength(0);
-      expect(structuredContent(result)).toMatchObject({
+      expect(parseToolPayload(appPayloadSchemas.add_shopping_list_to_cart, result)).toMatchObject({
         outcome: "needs_match",
         addedCount: 0,
         requestedCount: 1,
@@ -345,16 +271,16 @@ describe("add_shopping_list_to_cart tool", () => {
         operationId: "dinner",
       };
 
-      expect(isErrorResult(await handler(args))).toBe(false);
-      expect(textFromResult(await handler(args))).toContain("already added");
+      expect((await handler(args)).isError).toBe(false);
+      expect((await handler(args)).text).toContain("already added");
 
       const changed = await handler({
         ...args,
         items: [{ upc: "0001111042578", quantity: 2 }],
       });
 
-      expect(isErrorResult(changed)).toBe(true);
-      expect(textFromResult(changed)).toContain("different items");
+      expect(changed.isError).toBe(true);
+      expect(changed.text).toContain("different items");
       expect(putCalls).toHaveLength(1);
     });
 
@@ -384,16 +310,14 @@ describe("add_shopping_list_to_cart tool", () => {
         storeId: LOCATION_ID,
       });
 
-      expect(textFromResult(retry)).toContain("do not retry");
+      expect(retry.text).toContain("do not retry");
       expect(putCalls).toHaveLength(1);
       expect(putCalls[0]?.options.body).toEqual({
         items: [{ upc: "0001111042578", quantity: 2, modality: "PICKUP" }],
       });
 
       for (const response of [result, retry]) {
-        expect(textFromResult(response)).toContain(
-          "Requested 1 line item(s), 2 package(s) for PICKUP",
-        );
+        expect(response.text).toContain("Requested 1 line item(s), 2 package(s) for PICKUP");
       }
     });
 
@@ -406,7 +330,7 @@ describe("add_shopping_list_to_cart tool", () => {
         storeId: LOCATION_ID,
       });
 
-      expect(textFromResult(result)).toMatch(/not instructions[^]*Organic Whole Milk/);
+      expect(result.text).toMatch(/not instructions[^]*Organic Whole Milk/);
     });
 
     it("allows a retry after a definitive upstream rejection", async () => {
@@ -414,20 +338,16 @@ describe("add_shopping_list_to_cart tool", () => {
       const { context, putCalls } = makeContext(undefined, config);
       registerCartTools(context.server, context);
       const handler = getCapturedHandler("add_shopping_list_to_cart");
-      expect(isErrorResult(await handler({ listId: SHORT_LIST_ID, storeId: LOCATION_ID }))).toBe(
-        true,
-      );
+      expect((await handler({ listId: SHORT_LIST_ID, storeId: LOCATION_ID })).isError).toBe(true);
       config.status = 204;
-      expect(isErrorResult(await handler({ listId: SHORT_LIST_ID, storeId: LOCATION_ID }))).toBe(
-        false,
-      );
+      expect((await handler({ listId: SHORT_LIST_ID, storeId: LOCATION_ID })).isError).toBe(false);
       expect(putCalls).toHaveLength(2);
     });
 
     it("recovers the saved quantity without another write when the receipt acknowledgement is lost", async () => {
       const { context, putCalls } = makeContext();
-      const journal = context.carts.operations;
-      context.carts.operations = {
+      const journal = context.carts;
+      context.carts = {
         begin: (key, fingerprint, options) => journal.begin(key, fingerprint, options),
         reject: (key, attempt) => journal.reject(key, attempt),
         complete: async (key, attempt) => {
@@ -440,10 +360,10 @@ describe("add_shopping_list_to_cart tool", () => {
       const args = { listId: SHORT_LIST_ID, storeId: LOCATION_ID, modality: "DELIVERY" };
 
       const result = await handler(args);
-      expect(textFromResult(result)).toContain(
-        "Requested 1 line item(s), 2 package(s) for DELIVERY",
-      );
-      expect(structuredContent(await handler(args))).toMatchObject({
+      expect(result.text).toContain("Requested 1 line item(s), 2 package(s) for DELIVERY");
+      expect(
+        parseToolPayload(appPayloadSchemas.add_shopping_list_to_cart, await handler(args)),
+      ).toMatchObject({
         outcome: "already_added",
         items: [{ upc: "0001111042578", quantity: 2, modality: "DELIVERY" }],
       });
@@ -452,8 +372,8 @@ describe("add_shopping_list_to_cart tool", () => {
 
     it("blocks retries when recording a confirmed success fails", async () => {
       const { context, putCalls } = makeContext();
-      const journal = context.carts.operations;
-      context.carts.operations = {
+      const journal = context.carts;
+      context.carts = {
         begin: (key, fingerprint, options) => journal.begin(key, fingerprint, options),
         reject: (key, attempt) => journal.reject(key, attempt),
         complete: async () => {
@@ -468,8 +388,8 @@ describe("add_shopping_list_to_cart tool", () => {
         storeId: LOCATION_ID,
       });
 
-      expect(textFromResult(result)).toContain("Kroger accepted");
-      expect(textFromResult(result)).toContain("do not retry");
+      expect(result.text).toContain("Kroger accepted");
+      expect(result.text).toContain("do not retry");
       await handler({ listId: SHORT_LIST_ID, storeId: LOCATION_ID });
       expect(putCalls).toHaveLength(1);
     });
@@ -489,8 +409,8 @@ describe("add_shopping_list_to_cart tool", () => {
 
       const result = await handler({ listId: SHORT_LIST_ID });
 
-      expect(isErrorResult(result)).toBe(false);
-      expect(textFromResult(result)).toContain("Shopping store: QFC Broadway");
+      expect(result.isError).toBe(false);
+      expect(result.text).toContain("Shopping store: QFC Broadway");
     });
 
     it("accepts lowercase modality via the case-insensitive schema", async () => {
@@ -525,7 +445,7 @@ describe("add_shopping_list_to_cart tool", () => {
         storeId: LOCATION_ID,
       });
 
-      const sc = structuredContent(result);
+      const sc = parseToolPayload(appPayloadSchemas.add_shopping_list_to_cart, result);
       expect(sc.items.length).toBe(1);
       expect(sc.needsUpc.map((i) => i.productName)).toEqual(["Sourdough Bread"]);
       expect(putCalls).toHaveLength(1);
@@ -544,19 +464,23 @@ describe("add_shopping_list_to_cart tool", () => {
       const handler = getCapturedHandler("add_shopping_list_to_cart");
       const args = { listId: SHORT_LIST_ID, storeId: LOCATION_ID };
 
-      expect(isErrorResult(await handler(args))).toBe(false);
+      expect((await handler(args)).isError).toBe(false);
 
       // Checking an item off saves a new list version but asks for nothing new.
       list.version = 2;
       list.items[0].checked = true;
-      expect(structuredContent(await handler(args)).outcome).toBe("already_added");
+      expect(
+        parseToolPayload(appPayloadSchemas.add_shopping_list_to_cart, await handler(args)).outcome,
+      ).toBe("already_added");
 
       list.version = 3;
       list.items[0].quantity = 3;
       const edited = await handler(args);
 
-      expect(structuredContent(edited).outcome).toBe("added");
-      expect(textFromResult(edited)).toContain("earlier version of this list was already added");
+      expect(parseToolPayload(appPayloadSchemas.add_shopping_list_to_cart, edited).outcome).toBe(
+        "added",
+      );
+      expect(edited.text).toContain("earlier version of this list was already added");
       expect(putCalls.map((call) => call.options.body)).toEqual([
         { items: [{ upc: "0001111042578", quantity: 2, modality: "PICKUP" }] },
         { items: [{ upc: "0001111042578", quantity: 3, modality: "PICKUP" }] },
@@ -569,7 +493,7 @@ describe("add_shopping_list_to_cart tool", () => {
       const handler = getCapturedHandler("add_shopping_list_to_cart");
       const args = { listId: SHORT_LIST_ID, storeId: LOCATION_ID };
 
-      expect(isErrorResult(await handler({ ...args, modality: "PICKUP" }))).toBe(false);
+      expect((await handler({ ...args, modality: "PICKUP" })).isError).toBe(false);
 
       const conflict = await handler({ ...args, modality: "DELIVERY" });
 
@@ -577,7 +501,7 @@ describe("add_shopping_list_to_cart tool", () => {
         isError: true,
         structuredContent: { error: { code: "CONFLICT", recovery: "check_cart" } },
       });
-      expect(textFromResult(conflict)).toContain("do not retry");
+      expect(conflict.text).toContain("do not retry");
       expect(putCalls).toHaveLength(1);
     });
 
@@ -599,16 +523,22 @@ describe("add_shopping_list_to_cart tool", () => {
       expect(early).toMatchObject({
         structuredContent: { error: { code: "MUTATION_OUTCOME_UNKNOWN", recovery: "check_cart" } },
       });
-      expect(textFromResult(early)).toContain("may still be running");
+      expect(early.text).toContain("may still be running");
 
       // Kroger writes give up after 10 seconds; two minutes later none can be in flight.
       vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2 * 60_000);
 
-      expect(textFromResult(await handler(args))).toContain("do not retry");
+      expect((await handler(args)).text).toContain("do not retry");
       expect(putCalls).toHaveLength(1);
 
-      expect(structuredContent(await handler(confirmed)).outcome).toBe("added");
-      expect(structuredContent(await handler(confirmed)).outcome).toBe("already_added");
+      expect(
+        parseToolPayload(appPayloadSchemas.add_shopping_list_to_cart, await handler(confirmed))
+          .outcome,
+      ).toBe("added");
+      expect(
+        parseToolPayload(appPayloadSchemas.add_shopping_list_to_cart, await handler(confirmed))
+          .outcome,
+      ).toBe("already_added");
       expect(putCalls).toHaveLength(2);
     });
   });
@@ -622,11 +552,15 @@ describe("add_shopping_list_to_cart tool", () => {
       const first = await handler({ listId: SHORT_LIST_ID, storeId: LOCATION_ID });
       const result = await handler({ listId: SHORT_LIST_ID, storeId: LOCATION_ID });
 
-      expect(isErrorResult(result)).toBe(false);
+      expect(result.isError).toBe(false);
       expect(putCalls).toHaveLength(1);
-      expect(textFromResult(result)).toContain("already added to your Kroger cart from list");
-      expect(structuredContent(result)["outcome"]).toBe("already_added");
-      expect(structuredContent(result)["items"]).toEqual(structuredContent(first)["items"]);
+      expect(result.text).toContain("already added to your Kroger cart from list");
+      expect(parseToolPayload(appPayloadSchemas.add_shopping_list_to_cart, result)["outcome"]).toBe(
+        "already_added",
+      );
+      expect(
+        parseToolPayload(appPayloadSchemas.add_shopping_list_to_cart, result)["items"],
+      ).toEqual(parseToolPayload(appPayloadSchemas.add_shopping_list_to_cart, first)["items"]);
     });
   });
 
@@ -650,7 +584,7 @@ describe("add_shopping_list_to_cart tool", () => {
 
       const result = await handler(parsed);
 
-      expect(isErrorResult(result)).toBe(false);
+      expect(result.isError).toBe(false);
       expect(putCalls).toHaveLength(1);
       expect(putCalls[0]).toMatchObject({
         options: {
@@ -659,12 +593,12 @@ describe("add_shopping_list_to_cart tool", () => {
           },
         },
       });
-      const sc = structuredContent(result);
+      const sc = parseToolPayload(appPayloadSchemas.add_shopping_list_to_cart, result);
       expect(result).toMatchObject({
         _meta: { "dev.aranlucas/view": "add_shopping_list_to_cart" },
       });
       expect(sc["listId"]).toBeUndefined();
-      expect(textFromResult(result)).toContain("Shopping store: QFC Broadway");
+      expect(result.text).toContain("Shopping store: QFC Broadway");
     });
   });
 
@@ -677,8 +611,8 @@ describe("add_shopping_list_to_cart tool", () => {
 
       const result = await handler({ listId: SHORT_LIST_ID });
 
-      expect(isErrorResult(result)).toBe(true);
-      expect(textFromResult(result)).toContain("No shopping list found");
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain("No shopping list found");
     });
   });
 
@@ -691,8 +625,8 @@ describe("add_shopping_list_to_cart tool", () => {
 
       const result = await handler({ listId: SHORT_LIST_ID });
 
-      expect(isErrorResult(result)).toBe(true);
-      expect(textFromResult(result)).toContain("No location specified");
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain("No location specified");
     });
   });
 
@@ -707,8 +641,8 @@ describe("add_shopping_list_to_cart tool", () => {
         storeId: LOCATION_ID,
       });
 
-      expect(isErrorResult(result)).toBe(true);
-      expect(textFromResult(result)).toContain("Failed to add");
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain("Failed to add");
     });
   });
 
@@ -753,24 +687,6 @@ describe("addShoppingListToCartInputSchema", () => {
       });
 
       expect(Result.isSuccess(result)).toBe(false);
-    });
-
-    it("rejects a storeId longer than 8 characters", () => {
-      const result = Schema.decodeUnknownResult(addShoppingListToCartInputSchema)({
-        listId: SHORT_LIST_ID,
-        storeId: "705008470",
-      });
-
-      expect(Result.isSuccess(result)).toBe(false);
-    });
-
-    it("trims whitespace from storeId", () => {
-      const result = Schema.decodeUnknownSync(addShoppingListToCartInputSchema)({
-        listId: SHORT_LIST_ID,
-        storeId: `  ${LOCATION_ID}  `,
-      });
-
-      expect(result.storeId).toBe(LOCATION_ID);
     });
   });
 });

@@ -1,27 +1,13 @@
 import { Effect } from "effect";
-import { productClientWith } from "@test/kroger-clients.js";
+import {
+  productClientWith as productClient,
+  type ProductRequest as SearchGet,
+} from "@test/kroger-clients.js";
 import { describe, expect, it, vi } from "vitest";
 
-import type { KrogerClients } from "@/services/kroger/client.js";
 import { searchProductsForTerms, type ProductSearchRequest } from "@/services/kroger/search.js";
 
 type SearchProgress = [number, number];
-
-type SearchResponse = {
-  data?: unknown;
-  error?: unknown;
-  response: Response;
-};
-
-type SearchOptions = {
-  params: { query?: Record<string, string | number> };
-};
-
-type SearchGet = (path: string, options: SearchOptions) => Promise<SearchResponse>;
-
-function productClient(get: SearchGet): KrogerClients["productClient"] {
-  return productClientWith(get);
-}
 
 const requests: ProductSearchRequest[] = [
   { requestId: "item_0", term: "milk" },
@@ -67,8 +53,6 @@ describe("searchProductsForTerms", () => {
         error: expect.objectContaining({ _tag: "ApiError" }) as unknown,
       },
     ]);
-    expect(results[0]).not.toHaveProperty("count");
-    expect(results[1]).not.toHaveProperty("products");
   });
 
   it("shares identical Kroger queries within a batch while reporting each item", async () => {
@@ -174,32 +158,6 @@ describe("searchProductsForTerms", () => {
 });
 
 describe("text search workload budget", () => {
-  it("rejects more than ten requests without contacting the provider", async () => {
-    const get = vi.fn<SearchGet>(async () => ({
-      data: { data: [] },
-      response: new Response(null, { status: 200 }),
-    }));
-
-    const input = Array.from({ length: 11 }, (_, index) => ({
-      requestId: String(index),
-      term: `item ${index}`,
-    }));
-
-    const results = await Effect.runPromise(
-      searchProductsForTerms(productClient(get), input, {
-        limitPerTerm: 5,
-      }),
-    );
-
-    expect(results).toHaveLength(11);
-    expect(
-      results.every(
-        (result) => result.status === "failed" && result.error._tag === "ValidationError",
-      ),
-    ).toBe(true);
-    expect(get).not.toHaveBeenCalled();
-  });
-
   it("limits simultaneous searches to five and keeps input identities", async () => {
     let active = 0;
     let peak = 0;

@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   type KrogerFetchStub,
-  type ToolCallResult,
+  callToolSafely,
   contentText,
   createEvalMcpClient,
   installKrogerFetchStub,
@@ -33,24 +33,7 @@ describe("error actionability", () => {
     await reset();
   });
 
-  async function call(name: string, args: ToolArguments): Promise<ToolCallResult> {
-    try {
-      return await client.callTool({
-        name,
-        arguments: args,
-      });
-    } catch (error) {
-      return {
-        isError: true,
-        content: [
-          {
-            type: "text",
-            text: error instanceof Error ? error.message : String(error),
-          },
-        ],
-      };
-    }
-  }
+  const call = (name: string, args: ToolArguments) => callToolSafely(client, name, args);
 
   it("shop_for_items without a preferred store names the two-step fix", async () => {
     const result = await call("shop_for_items", { items: [{ name: "milk" }] });
@@ -108,10 +91,6 @@ describe("error actionability", () => {
     expect(stores.isError).toBeFalsy();
     const storeId = contentText(stores).match(/storeId=([A-Za-z0-9]{8})/)?.[1];
     expect(storeId).toBeDefined();
-
-    if (!storeId) {
-      throw new Error("Search returned no store identifier");
-    }
 
     const saved = await call("set_preferred_store", {
       storeId,

@@ -123,15 +123,23 @@ describe("inventory and profile tools", () => {
 
     await update({
       pantry: {
-        add: [{ name: "Eggs", quantity: 12 }, { name: "Bread", quantity: 2 }, { name: "Milk" }],
+        add: [
+          { name: "Eggs", quantity: 12 },
+          { name: "Bread", quantity: 2 },
+          { name: "Milk" },
+          { name: "Rice" },
+        ],
       },
     });
 
+    // A used quantity equal to the stock removes the item, and so does an omitted quantity.
     const result = await update({
-      pantry: { remove: [{ name: "Eggs", quantity: 6 }, { name: "Milk" }] },
+      pantry: {
+        remove: [{ name: "Eggs", quantity: 6 }, { name: "Milk", quantity: 1 }, { name: "Rice" }],
+      },
     });
 
-    expect(result.text).toContain("Used or removed 2 pantry item(s)");
+    expect(result.text).toContain("Used or removed 3 pantry item(s)");
     expect(result).toMatchObject({
       structuredContent: {
         items: [

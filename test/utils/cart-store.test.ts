@@ -9,18 +9,18 @@ describe("createCartStore", () => {
     const first = createCartStore(journal, "client1");
     const second = createCartStore(journal, "client2");
 
-    const claim = await first.operations.begin("list:one", "milk");
+    const claim = await first.begin("list:one", "milk");
 
     if (claim.status !== "started") {
       throw new Error("Missing owner");
     }
 
-    await first.operations.complete("list:one", claim.attempt);
+    await first.complete("list:one", claim.attempt);
 
-    expect(await first.operations.begin("list:one", "milk")).toMatchObject({
+    expect(await first.begin("list:one", "milk")).toMatchObject({
       status: "completed",
     });
-    expect(await second.operations.begin("list:one", "eggs")).toMatchObject({
+    expect(await second.begin("list:one", "eggs")).toMatchObject({
       status: "started",
     });
   });

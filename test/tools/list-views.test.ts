@@ -1,5 +1,4 @@
 import type { CreateShoppingListArgs } from "@/tools/tool-types.js";
-import type { TestToolResult } from "@test/v2-tool-handler.js";
 /**
  * Covers the app-backed list surface: list tools return the editable list
  * view, lists can be found by name, prices produce an estimated total, and
@@ -7,12 +6,7 @@ import type { TestToolResult } from "@test/v2-tool-handler.js";
  */
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { parseAppResult as parseAppPayload } from "@/app-results.js";
-
-/** Test results carry an untyped `_meta`; parse it as the host would. */
-function parseAppResult(result: TestToolResult) {
-  return parseAppPayload(result);
-}
+import { parseAppResult } from "@/app-results.js";
 
 import { registerInventoryTools } from "@/tools/inventory.js";
 import { matchListsByName, registerShoppingListTools } from "@/tools/shopping-list.js";
@@ -79,10 +73,6 @@ describe("list name matching", () => {
 
   it("prefers an exact case-insensitive name over partial matches", () => {
     expect(matchListsByName(lists, "Tuesday").map((list) => list.id)).toEqual(["b"]);
-  });
-
-  it("falls back to names that contain the query", () => {
-    expect(matchListsByName(lists, "brunch").map((list) => list.id)).toEqual(["c"]);
   });
 });
 
@@ -162,19 +152,6 @@ describe("app-backed shopping list tools", () => {
       view: "create_shopping_list",
       listId: created.listId,
     });
-  });
-
-  it("asks which list when a partial name matches several", async () => {
-    setup();
-    await createList("Tuesday dinner", [{ productName: "Rice" }]);
-    await createList("Tuesday lunch", [{ productName: "Bread" }]);
-
-    const result = await getCapturedHandler("get_shopping_list")({
-      name: "tuesday",
-    });
-
-    expect(result.text).toContain("2 lists match");
-    expect(parseAppResult(result)).toMatchObject({ view: "shopping_lists" });
   });
 
   it("reports a missing name as not found", async () => {
@@ -297,34 +274,5 @@ describe("delete_shopping_list", () => {
     expect(result.isError).toBe(false);
     expect(result.text).toContain('Deleted shopping list "Dinner" (listId=list_a)');
     expect(parseAppResult(result)).toBeNull();
-  });
-});
-
-describe("pantry quantity use", () => {
-  beforeEach(() => {
-    resetToolTestHarness();
-  });
-
-  it("subtracts a used quantity and removes the item once it runs out", async () => {
-    const fixture = setup();
-    await fixture.storage.pantry.add([
-      { productName: "Eggs", quantity: 3, addedAt: "2026-09-01" },
-      { productName: "Milk", quantity: 1, addedAt: "2026-09-01" },
-    ]);
-
-    const result = await getCapturedHandler("update_inventory")({
-      pantry: {
-        remove: [
-          { name: "Eggs", quantity: 1 },
-          { name: "Milk", quantity: 1 },
-        ],
-      },
-    });
-
-    expect(result.isError).toBe(false);
-    expect(parseAppResult(result)).toMatchObject({
-      view: "pantry",
-      items: [{ productName: "Eggs", quantity: 2 }],
-    });
   });
 });

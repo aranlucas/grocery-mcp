@@ -126,6 +126,7 @@ const checkedItemSchema = Schema.Struct({
   quantity: Schema.Finite,
   notes: Schema.optional(Schema.String),
   status: Schema.Literals(CHECK_STATUSES),
+  /** Missing when Kroger did not report a stock level. */
   stock: Schema.optional(stockSchema),
   savedPrice: Schema.optional(Schema.Finite),
   currentPrice: Schema.optional(Schema.Finite),
@@ -140,6 +141,7 @@ const checkedItemSchema = Schema.Struct({
         price: Schema.Finite,
         unitPrice: Schema.optional(Schema.String),
         stock: Schema.optional(stockSchema),
+        /** Dollars saved at checkout for the item's package count; negative costs more. */
         saving: Schema.optional(Schema.Finite),
       }),
     ),
@@ -300,6 +302,7 @@ export const appPayloadSchemas = {
       savedCount: Schema.Finite,
       current: Schema.Finite,
       currentCount: Schema.Finite,
+      /** Current minus saved, over only the items priced both times. */
       change: Schema.Finite,
       changeCount: Schema.Finite,
     }),

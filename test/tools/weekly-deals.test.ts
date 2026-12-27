@@ -3,23 +3,17 @@ import { appPayloadSchemas } from "@/app-results.js";
 import { parseToolPayload } from "@test/app-payload.js";
 import type { Props } from "@/utils/request-identity.js";
 import { memoryKv } from "@test/memory-kv.js";
-import {
-  type TestToolResult,
-  type TestToolConfig,
-  type TestToolHandler as ToolHandler,
-} from "@test/v2-tool-handler.js";
+import { failedAdWarning, makeCacheEntry, makeDealsResponse } from "@test/weekly-deals-fixtures.js";
+import { type TestToolHandler as ToolHandler } from "@test/v2-tool-handler.js";
 import {
   getQfcWeeklyDeals,
   type QfcDealsApiResponse,
   type readOfferPrices,
 } from "@/services/qfc-weekly-deals.js";
-import { capturingServer } from "@test/capturing-server.js";
+import { capturingServer, type CapturedTool } from "@test/capturing-server.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  type WeeklyDealWarning,
-  type WeeklyDealsCacheEntry,
-} from "@/services/weekly-deals/schema.js";
+import type { WeeklyDealsCacheEntry } from "@/services/weekly-deals/schema.js";
 import type { PreferredLocation } from "@/domain/shopping.js";
 import type { DealCategory } from "@/utils/deal-category.js";
 import type { WaitUntil } from "@/services/kroger/client.js";
@@ -47,10 +41,6 @@ type AuthState = { authContext: { props: Props } | undefined };
 
 const weeklyDealsAuthState: AuthState = { authContext: undefined };
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 /** Extract the text content from the first text item in a tool response */
 function getTextContent(response: ReturnType<typeof formatWeeklyDealsToolResponse>): string {
   const textItem = response.content.find((c): c is TextContent => "type" in c && c.type === "text");
@@ -67,10 +57,6 @@ function makeMinimalResult(overrides: Partial<QfcDealsApiResponse> = {}): QfcDea
     deals: [],
     ...overrides,
   };
-}
-
-function legacyWarning(message: string): WeeklyDealWarning {
-  return { code: "legacy", details: { message } };
 }
 
 function makeCircular(eventEndDate: string, eventStartDate = "2025-01-01") {
@@ -92,22 +78,9 @@ function makeCircular(eventEndDate: string, eventStartDate = "2025-01-01") {
   };
 }
 
-function makeCacheEntry(overrides: Partial<WeeklyDealsCacheEntry> = {}): WeeklyDealsCacheEntry {
-  const now = Date.now();
-
-  return {
-    version: 3,
-    createdAt: now,
-    freshUntil: now + 60_000,
-    staleUntil: now + 120_000,
-    data: makeMinimalResult(),
-    ...overrides,
-  };
+function makeResultEntry(overrides: Partial<WeeklyDealsCacheEntry> = {}): WeeklyDealsCacheEntry {
+  return makeCacheEntry({ data: makeMinimalResult(), ...overrides });
 }
-
-// ---------------------------------------------------------------------------
-// buildWeeklyDealsCacheKey
-// ---------------------------------------------------------------------------
 
 describe("buildWeeklyDealsCacheKey", () => {
   it("builds key with all params", () => {
@@ -124,37 +97,33 @@ describe("buildWeeklyDealsCacheKey", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// parseCacheEntry
-// ---------------------------------------------------------------------------
-
 describe("parseCacheEntry", () => {
   it("returns null for null input", () => {
     expect(parseCacheEntry(null)).toBeNull();
   });
 
   it("returns null when version is wrong", () => {
-    const entry = { ...makeCacheEntry(), version: 1 };
+    const entry = { ...makeResultEntry(), version: 1 };
     expect(parseCacheEntry(JSON.stringify(entry))).toBeNull();
   });
 
   it("returns null when freshUntil is missing", () => {
-    const { freshUntil: _, ...entry } = makeCacheEntry();
+    const { freshUntil: _, ...entry } = makeResultEntry();
     expect(parseCacheEntry(JSON.stringify(entry))).toBeNull();
   });
 
   it("returns null when staleUntil is missing", () => {
-    const { staleUntil: _, ...entry } = makeCacheEntry();
+    const { staleUntil: _, ...entry } = makeResultEntry();
     expect(parseCacheEntry(JSON.stringify(entry))).toBeNull();
   });
 
   it("returns null when data is missing", () => {
-    const { data: _, ...entry } = makeCacheEntry();
+    const { data: _, ...entry } = makeResultEntry();
     expect(parseCacheEntry(JSON.stringify(entry))).toBeNull();
   });
 
   it("returns valid entry for a correct structure", () => {
-    const entry = makeCacheEntry();
+    const entry = makeResultEntry();
     const result = parseCacheEntry(JSON.stringify(entry));
     expect(result).not.toBeNull();
     expect(result?.version).toBe(3);
@@ -163,7 +132,7 @@ describe("parseCacheEntry", () => {
   });
 
   it("rejects a deal whose optional fields have the wrong runtime type", () => {
-    const original = makeCacheEntry();
+    const original = makeResultEntry();
 
     const entry = {
       ...original,
@@ -184,14 +153,10 @@ describe("parseCacheEntry", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// addCacheWarning
-// ---------------------------------------------------------------------------
-
 describe("addCacheWarning", () => {
   it("appends to existing warnings", () => {
-    const first = legacyWarning("First warning");
-    const second = legacyWarning("Second warning");
+    const first = failedAdWarning("First warning");
+    const second = failedAdWarning("Second warning");
     const result = makeMinimalResult({ warnings: [first] });
     const updated = addCacheWarning(result, second);
     expect(updated.warnings).toEqual([first, second]);
@@ -199,14 +164,10 @@ describe("addCacheWarning", () => {
 
   it("does not mutate the original result", () => {
     const result = makeMinimalResult({ warnings: [] });
-    addCacheWarning(result, legacyWarning("A warning"));
+    addCacheWarning(result, failedAdWarning("A warning"));
     expect(result.warnings).toHaveLength(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// formatWeeklyDealsToolResponse
-// ---------------------------------------------------------------------------
 
 describe("formatWeeklyDealsToolResponse", () => {
   it("returns markdown deals when no dates and no warnings", async () => {
@@ -284,13 +245,14 @@ describe("formatWeeklyDealsToolResponse", () => {
 
   it("includes warnings when present", async () => {
     const result = makeMinimalResult({
-      warnings: [legacyWarning("Print-ad parsing failed"), legacyWarning("Using fallback")],
+      warnings: [failedAdWarning("internal parser detail"), { code: "circular_fetch_failed" }],
       deals: [{ id: "1", title: "Chicken", price: "$4.99", source: "search_api" }],
     });
 
     const text = getTextContent(formatWeeklyDealsToolResponse(result, "miss"));
     expect(text).toContain("Print-ad parsing failed");
-    expect(text).toContain("Using fallback");
+    expect(text).toContain("Unable to fetch weekly circulars for date context.");
+    expect(text).not.toContain("internal parser detail");
     expect(text).toContain("warnings:");
   });
 
@@ -302,7 +264,7 @@ describe("formatWeeklyDealsToolResponse", () => {
           code: "live_refresh_partial",
         },
       ],
-      meta: { degraded: true, failedTermCount: 1 },
+      meta: { degraded: true },
     });
 
     const response = formatWeeklyDealsToolResponse(result, "miss");
@@ -393,12 +355,6 @@ describe("formatWeeklyDealsToolResponse", () => {
 // get_weekly_deals handler
 // ---------------------------------------------------------------------------
 
-type CapturedTool = {
-  name: string;
-  config: TestToolConfig;
-  handler: ToolHandler;
-};
-
 const mockGetQfcWeeklyDeals = vi.fn<typeof getQfcWeeklyDeals>();
 
 const mockReadOfferPrices = vi.fn<typeof readOfferPrices>();
@@ -414,26 +370,14 @@ let catalog: unknown[] = [];
 function makeMinimalDealsResponse(
   overrides: Partial<QfcDealsApiResponse> = {},
 ): QfcDealsApiResponse {
-  return {
-    sourceMode: "print_fallback",
-    locationId: "70500847",
-    divisionCode: "705",
-    warnings: [],
+  return makeDealsResponse({
     deals: [{ id: "d1", title: "Bananas", price: "$0.59/lb", source: "print" }],
     ...overrides,
-  };
+  });
 }
 
 function makeFreshCacheEntry(data: QfcDealsApiResponse): WeeklyDealsCacheEntry {
-  const now = Date.now();
-
-  return {
-    version: 3,
-    createdAt: now,
-    freshUntil: now + 60_000,
-    staleUntil: now + 120_000,
-    data,
-  };
+  return makeResultEntry({ data });
 }
 
 function makeStaleCacheEntry(data: QfcDealsApiResponse): WeeklyDealsCacheEntry {
@@ -524,14 +468,6 @@ function registerWeeklyDealsForTest(context: ReturnType<typeof makeWeeklyDealsCo
   });
 }
 
-function textFromResult(result: TestToolResult): string {
-  return result.text;
-}
-
-function isErrorResult(result: TestToolResult): boolean {
-  return result.isError;
-}
-
 async function dealsPage(offset: number) {
   return parseToolPayload(
     appPayloadSchemas.get_weekly_deals,
@@ -619,8 +555,8 @@ describe("get_weekly_deals handler", () => {
     const result = await getWeeklyDealsHandler()(DEFAULT_ARGS);
 
     expect(mockGetQfcWeeklyDeals).not.toHaveBeenCalled();
-    expect(textFromResult(result)).toContain("Cached Deal");
-    expect(textFromResult(result)).toContain("Served from KV cache.");
+    expect(result.text).toContain("Cached Deal");
+    expect(result.text).toContain("Served from KV cache.");
   });
 
   it("fetches live data and writes it to KV cache on a cache miss", async () => {
@@ -633,7 +569,7 @@ describe("get_weekly_deals handler", () => {
     const result = await getWeeklyDealsHandler()(DEFAULT_ARGS);
 
     expect(mockGetQfcWeeklyDeals).toHaveBeenCalledOnce();
-    expect(textFromResult(result)).toContain("Bananas");
+    expect(result.text).toContain("Bananas");
     expect(store.size).toBe(1);
   });
 
@@ -706,7 +642,7 @@ describe("get_weekly_deals handler", () => {
 
       const result = await call();
 
-      expect(textFromResult(result)).toContain("Stale Deal");
+      expect(result.text).toContain("Stale Deal");
       expect(result.structuredContent).toMatchObject({ cache: { state: "stale" }, warnings: [] });
 
       live.resolve(makeMinimalDealsResponse());
@@ -789,7 +725,7 @@ describe("get_weekly_deals handler", () => {
         ),
       );
 
-      expect(textFromResult(await getWeeklyDealsHandler()(DEFAULT_ARGS))).toContain("Red Cherries");
+      expect((await getWeeklyDealsHandler()(DEFAULT_ARGS)).text).toContain("Red Cherries");
     } finally {
       vi.useRealTimers();
     }
@@ -916,9 +852,9 @@ describe("get_weekly_deals handler", () => {
 
     const result = await getWeeklyDealsHandler()(DEFAULT_ARGS);
 
-    expect(isErrorResult(result)).toBe(false);
-    expect(textFromResult(result)).toContain("Bananas");
-    expect(textFromResult(result)).toContain("results were not cached");
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain("Bananas");
+    expect(result.text).toContain("results were not cached");
     expect(store.size).toBe(0);
   });
 
@@ -930,7 +866,7 @@ describe("get_weekly_deals handler", () => {
 
     const result = await getWeeklyDealsHandler()(DEFAULT_ARGS);
 
-    expect(isErrorResult(result)).toBe(true);
+    expect(result.isError).toBe(true);
   });
 
   describe("when an upstream or storage error carries raw text", () => {
@@ -1085,9 +1021,9 @@ describe("get_weekly_deals handler", () => {
 
     const result = await getWeeklyDealsHandler()(DEFAULT_ARGS);
 
-    expect(isErrorResult(result)).toBe(false);
-    expect(textFromResult(result)).toContain("KV cache read failed");
-    expect(textFromResult(result)).toContain("Bananas");
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain("KV cache read failed");
+    expect(result.text).toContain("Bananas");
   });
 
   it("survives a synchronous cache write throw without failing live deals", async () => {
@@ -1102,9 +1038,9 @@ describe("get_weekly_deals handler", () => {
 
     const result = await getWeeklyDealsHandler()(DEFAULT_ARGS);
 
-    expect(isErrorResult(result)).toBe(false);
-    expect(textFromResult(result)).toContain("Cache write failed");
-    expect(textFromResult(result)).toContain("Bananas");
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain("Cache write failed");
+    expect(result.text).toContain("Bananas");
   });
 
   it("fetches live data without caching when no USER_DATA_KV binding is present in env", async () => {
@@ -1116,8 +1052,8 @@ describe("get_weekly_deals handler", () => {
     const result = await getWeeklyDealsHandler()(DEFAULT_ARGS);
 
     expect(mockGetQfcWeeklyDeals).toHaveBeenCalledOnce();
-    expect(textFromResult(result)).toContain("Bananas");
-    expect(isErrorResult(result)).toBe(false);
+    expect(result.text).toContain("Bananas");
+    expect(result.isError).toBe(false);
   });
 
   it("passes storeId to the cache key and to getQfcWeeklyDeals", async () => {
@@ -1178,10 +1114,10 @@ describe("get_weekly_deals handler", () => {
 
     const result = await getWeeklyDealsHandler()({ limit: 40, pageLimit: 3 });
 
-    expect(isErrorResult(result)).toBe(true);
-    expect(textFromResult(result)).toContain("No store set");
-    expect(textFromResult(result)).toContain("search_stores");
-    expect(textFromResult(result)).toContain("set_preferred_store");
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("No store set");
+    expect(result.text).toContain("search_stores");
+    expect(result.text).toContain("set_preferred_store");
     expect(mockGetQfcWeeklyDeals).not.toHaveBeenCalled();
   });
 });

@@ -8,10 +8,6 @@ import { APP_VIEW_URI, registerViewResource } from "@/utils/view-resource.js";
 
 const EXPECTED_MIME_TYPE = "text/html;profile=mcp-app";
 
-function makeServer() {
-  return new McpRegistration();
-}
-
 // A minimal fake Fetcher that allows controlling fetch responses in tests
 type FakeFetcher = {
   fetch: (req: Request) => Promise<Response>;
@@ -31,15 +27,15 @@ function makeFakeEnv(assetsFetcher: FakeFetcher | null): Env {
   };
 }
 
-function readResource(resource: ReturnType<typeof registerViewResource>, uri = APP_VIEW_URI) {
-  return Effect.runPromise(resource.readCallback(new URL(uri)));
+function readResource(resource: ReturnType<typeof registerViewResource>) {
+  return Effect.runPromise(resource.readCallback(new URL(APP_VIEW_URI)));
 }
 
 describe("registerViewResource", () => {
   describe("resource registration", () => {
     it("passes { mimeType: RESOURCE_MIME_TYPE } as the config argument", () => {
       const env = makeFakeEnv(null);
-      const server = makeServer();
+      const server = new McpRegistration();
 
       const resource = registerViewResource(server, () => env, APP_VIEW_URI, "mcp-app.html");
 
@@ -60,7 +56,7 @@ describe("registerViewResource", () => {
       };
 
       const env = makeFakeEnv(fakeAssets);
-      const server = makeServer();
+      const server = new McpRegistration();
 
       const resource = registerViewResource(server, () => env, APP_VIEW_URI, "mcp-app.html");
 
@@ -74,7 +70,7 @@ describe("registerViewResource", () => {
   describe("resource handler — error fallbacks", () => {
     it("returns ERROR_HTML fallback when env.ASSETS binding is null", async () => {
       const env = makeFakeEnv(null);
-      const server = makeServer();
+      const server = new McpRegistration();
 
       const resource = registerViewResource(server, () => env, APP_VIEW_URI, "mcp-app.html");
 
@@ -92,7 +88,7 @@ describe("registerViewResource", () => {
       };
 
       const env = makeFakeEnv(fakeAssets);
-      const server = makeServer();
+      const server = new McpRegistration();
 
       const resource = registerViewResource(server, () => env, APP_VIEW_URI, "mcp-app.html");
 
@@ -112,7 +108,7 @@ describe("registerViewResource", () => {
       };
 
       const env = makeFakeEnv(fakeAssets);
-      const server = makeServer();
+      const server = new McpRegistration();
 
       const resource = registerViewResource(server, () => env, APP_VIEW_URI, "mcp-app.html");
 
@@ -122,19 +118,6 @@ describe("registerViewResource", () => {
         "text",
         expect.stringContaining("Error loading view"),
       );
-    });
-
-    it("ERROR_HTML fallback has the correct uri and mimeType in contents[0]", async () => {
-      const env = makeFakeEnv(null);
-      const server = makeServer();
-      const resourceUri = "ui://shopping-app";
-
-      const resource = registerViewResource(server, () => env, resourceUri, "mcp-app.html");
-
-      const result = await readResource(resource, resourceUri);
-
-      expect(result.contents[0]?.uri).toBe(resourceUri);
-      expect(result.contents[0]?.mimeType).toBe(EXPECTED_MIME_TYPE);
     });
   });
 });

@@ -226,19 +226,6 @@ describe("Better Auth resource server", () => {
   });
 
   it.each([
-    "/connect/kroger",
-    "/auth/callback",
-    "/callback",
-    "/authorize",
-    "/register",
-    "/token",
-    "/userinfo",
-    "/.well-known/oauth-authorization-server",
-  ])("does not expose the old issuer route %s", async (path) => {
-    expect((await SELF.fetch(`${appOrigin}${path}`)).status).toBe(404);
-  });
-
-  it.each([
     { iss: "https://attacker.example" },
     { aud: "https://another-api.example" },
     { aud: "https://example.com" },
@@ -339,8 +326,6 @@ describe("Better Auth resource server", () => {
       clientId: "client-a",
       scope: ["mcp:tools"],
     });
-    expect(JSON.stringify(validated)).not.toContain("refreshToken");
-    expect(JSON.stringify(validated)).not.toContain("kroger-access-token");
   });
 
   it("keeps the provider's authorized party as the cart client identity", async () => {

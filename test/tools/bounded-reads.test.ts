@@ -110,7 +110,7 @@ describe("saved lists", () => {
     );
     expect((await store.shoppingList.list()).at(-1)?.id).toBe(oldest.id);
 
-    const result = await getCapturedHandler("get_shopping_list")({ name: "birthday" });
+    const result = await getCapturedHandler("get_shopping_list")({ name: "PARTY" });
 
     expect(parseAppResult(result)).toMatchObject({
       view: "create_shopping_list",

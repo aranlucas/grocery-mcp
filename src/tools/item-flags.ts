@@ -41,17 +41,39 @@ export function getDealsForFlags(
   );
 }
 
-export function pantryFlagLabel(requestedName: string, pantry: PantryItem[]): string | undefined {
-  const lower = requestedName.toLowerCase().trim();
+function wordsOf(name: string): string[] {
+  return name
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+}
 
-  if (!lower) {
+/** True when `inner` appears as a run of whole words inside `outer`. */
+function containsWords(outer: string[], inner: string[]): boolean {
+  if (inner.length === 0) {
+    return false;
+  }
+
+  for (let start = 0; start + inner.length <= outer.length; start++) {
+    if (inner.every((word, offset) => outer[start + offset] === word)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export function pantryFlagLabel(requestedName: string, pantry: PantryItem[]): string | undefined {
+  const requestedWords = wordsOf(requestedName);
+
+  if (requestedWords.length === 0) {
     return undefined;
   }
 
   const inPantry = pantry.some((item) => {
-    const itemLower = item.productName.toLowerCase();
+    const itemWords = wordsOf(item.productName);
 
-    return itemLower.includes(lower) || lower.includes(itemLower);
+    return containsWords(itemWords, requestedWords) || containsWords(requestedWords, itemWords);
   });
 
   return inPantry ? "in pantry" : undefined;

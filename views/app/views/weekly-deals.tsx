@@ -210,18 +210,13 @@ export function WeeklyDealsView({ data, app, canCallTools, hostContext }: Weekly
   const contentRef = useRef<HTMLDivElement>(null);
 
   const groups = useMemo(() => {
-    const grouped = new Map<string, DealData[]>();
-
-    for (const deal of deals) {
-      const entries = grouped.get(deal.category) ?? [];
-      entries.push(deal);
-      grouped.set(deal.category, entries);
-    }
-
-    return [...grouped].map(([name, entries]) => ({
-      category: name,
-      deals: entries,
-    }));
+    return Array.from(
+      Map.groupBy(deals, (deal) => deal.category),
+      ([name, entries]) => ({
+        category: name,
+        deals: entries,
+      }),
+    );
   }, [deals]);
 
   const visibleGroups = category ? groups.filter((group) => group.category === category) : groups;

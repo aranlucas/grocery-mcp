@@ -11,13 +11,9 @@ import type { PreferredLocationStore } from "@/utils/shopping-store.js";
 import type { PromisePort } from "@test/promise-ports.js";
 import { tryStorage } from "@/utils/result.js";
 import { parseAuthenticatedProps } from "@/utils/request-identity.js";
-import { safeJsonParse, safeJsonParseWithSchema } from "@/utils/json.js";
+import { safeJsonParseWithSchema } from "@/utils/json.js";
 import { resolveLocation } from "@/utils/resolve-location.js";
 import { toMcpError } from "@/utils/mcp-result.js";
-
-type AuthTestState = { context: unknown };
-
-const authMock: AuthTestState = { context: undefined };
 
 describe("toMcpError", () => {
   it("converts AppError to MCP error response", () => {
@@ -49,26 +45,6 @@ describe("toMcpError", () => {
   });
 });
 
-// --- safeJsonParse ---
-
-describe("safeJsonParse", () => {
-  it("returns parsed JSON", () => {
-    const result = safeJsonParse('{"name":"milk","quantity":2}');
-
-    expect(Result.isSuccess(result)).toBe(true);
-    expect(Result.getOrThrow(result)).toEqual({ name: "milk", quantity: 2 });
-  });
-
-  it("returns a SyntaxError for malformed JSON", () => {
-    const result = safeJsonParse('{"name":');
-
-    expect(Result.isFailure(result)).toBe(true);
-    expect(Result.getOrThrow(Result.flip(result))).toBeInstanceOf(SyntaxError);
-  });
-});
-
-// --- safeJsonParseWithSchema ---
-
 describe("safeJsonParseWithSchema", () => {
   const schema = Schema.Struct({
     name: Schema.String,
@@ -78,35 +54,29 @@ describe("safeJsonParseWithSchema", () => {
   it("returns validated data for valid JSON matching the schema", () => {
     const result = safeJsonParseWithSchema('{"name":"milk","quantity":2}', schema);
 
-    expect(Result.isSuccess(result)).toBe(true);
     expect(Result.getOrThrow(result)).toEqual({ name: "milk", quantity: 2 });
   });
 
   it("returns a SyntaxError for malformed JSON", () => {
     const result = safeJsonParseWithSchema('{"name":', schema);
 
-    expect(Result.isFailure(result)).toBe(true);
     expect(Result.getOrThrow(Result.flip(result))).toBeInstanceOf(SyntaxError);
   });
 
   it("returns a SchemaError for JSON that does not match the schema", () => {
     const result = safeJsonParseWithSchema('{"name":"milk","quantity":0}', schema);
 
-    expect(Result.isFailure(result)).toBe(true);
     expect(Result.getOrThrow(Result.flip(result))).toBeInstanceOf(Schema.SchemaError);
   });
 });
 
-// --- getProps ---
-
 describe("getProps", () => {
   it.each(["unknown", "", "  ", " unknown "])("rejects the legacy or invalid identity %j", (id) => {
-    authMock.context = {
+    const context = {
       props: { id, accessToken: "token", tokenExpiresAt: Date.now() + 1000 },
     };
-    expect(() => parseAuthenticatedProps(authMock.context)).toThrow(
-      "outside an authenticated MCP request",
-    );
+
+    expect(() => parseAuthenticatedProps(context)).toThrow("outside an authenticated MCP request");
   });
   it("returns the props when the request is authenticated", () => {
     const props: Props = {
@@ -115,70 +85,63 @@ describe("getProps", () => {
       tokenExpiresAt: Date.now() + 30 * 60 * 1000,
     };
 
-    authMock.context = { props };
-    expect(parseAuthenticatedProps(authMock.context)).toEqual(props);
+    const context = { props };
+
+    expect(parseAuthenticatedProps(context)).toEqual(props);
   });
 
   it("throws when there is no auth context (cannot happen behind OAuthProvider)", () => {
-    authMock.context = undefined;
-    expect(() => parseAuthenticatedProps(authMock.context)).toThrow(
-      "outside an authenticated MCP request",
-    );
+    const context = undefined;
+
+    expect(() => parseAuthenticatedProps(context)).toThrow("outside an authenticated MCP request");
   });
 
   it("throws when the auth context has no props", () => {
-    authMock.context = {};
-    expect(() => parseAuthenticatedProps(authMock.context)).toThrow(
-      "outside an authenticated MCP request",
-    );
+    const context = {};
+
+    expect(() => parseAuthenticatedProps(context)).toThrow("outside an authenticated MCP request");
   });
 
   it("throws when id is a number instead of a string", () => {
-    authMock.context = {
+    const context = {
       props: {
         id: 999,
         accessToken: "token",
         tokenExpiresAt: Date.now() + 1000,
       },
     };
-    expect(() => parseAuthenticatedProps(authMock.context)).toThrow(
-      "outside an authenticated MCP request",
-    );
+
+    expect(() => parseAuthenticatedProps(context)).toThrow("outside an authenticated MCP request");
   });
 
   it("throws when tokenExpiresAt is missing", () => {
-    authMock.context = {
+    const context = {
       props: { id: "user-1", accessToken: "token" },
     };
-    expect(() => parseAuthenticatedProps(authMock.context)).toThrow(
-      "outside an authenticated MCP request",
-    );
+
+    expect(() => parseAuthenticatedProps(context)).toThrow("outside an authenticated MCP request");
   });
 
   it("throws when tokenExpiresAt is a string instead of a number", () => {
-    authMock.context = {
+    const context = {
       props: {
         id: "user-1",
         accessToken: "token",
         tokenExpiresAt: "not-a-number",
       },
     };
-    expect(() => parseAuthenticatedProps(authMock.context)).toThrow(
-      "outside an authenticated MCP request",
-    );
+
+    expect(() => parseAuthenticatedProps(context)).toThrow("outside an authenticated MCP request");
   });
 
   it("throws when accessToken is missing", () => {
-    authMock.context = {
+    const context = {
       props: { id: "user-1", tokenExpiresAt: Date.now() + 1000 },
     };
-    expect(() => parseAuthenticatedProps(authMock.context)).toThrow(
-      "outside an authenticated MCP request",
-    );
+
+    expect(() => parseAuthenticatedProps(context)).toThrow("outside an authenticated MCP request");
   });
 });
-
-// --- resolveLocation ---
 
 type PreferredLocationFake = PromisePort<PreferredLocationStore>;
 
@@ -199,20 +162,17 @@ function resolve(preferredLocation: PreferredLocationFake, locationId?: string) 
 }
 
 describe("resolveLocation", () => {
-  const mockStorage = makeMockUserStorage;
-
   it("returns Ok with provided locationId without touching storage", async () => {
-    const storage = mockStorage();
+    const storage = makeMockUserStorage();
 
     const result = await resolve(storage.preferredLocation, "70500847");
 
-    expect(Result.isSuccess(result)).toBe(true);
     expect(Result.getOrThrow(result)).toEqual({ locationId: "70500847" });
     expect(storage.preferredLocation.get).not.toHaveBeenCalled();
   });
 
   it("falls back to preferred location from storage when no locationId provided", async () => {
-    const storage = mockStorage({
+    const storage = makeMockUserStorage({
       locationId: "70500847",
       locationName: "QFC #815",
       address: "",
@@ -221,7 +181,6 @@ describe("resolveLocation", () => {
     });
 
     const result = await resolve(storage.preferredLocation);
-    expect(Result.isSuccess(result)).toBe(true);
     expect(Result.getOrThrow(result)).toEqual({
       locationId: "70500847",
       locationName: "QFC #815",
@@ -229,9 +188,8 @@ describe("resolveLocation", () => {
   });
 
   it("returns NOT_FOUND error when no location provided and no preferred location set", async () => {
-    const storage = mockStorage(null);
+    const storage = makeMockUserStorage(null);
     const result = await resolve(storage.preferredLocation);
-    expect(Result.isFailure(result)).toBe(true);
     const error = Result.getOrThrow(Result.flip(result));
     expect(error._tag).toBe("NotFoundError");
     expect(error.message).toContain("No location specified");
@@ -243,14 +201,11 @@ describe("resolveLocation", () => {
     });
 
     const result = await resolve(preferredLocation);
-    expect(Result.isFailure(result)).toBe(true);
     const error = Result.getOrThrow(Result.flip(result));
     expect(error._tag).toBe("StorageError");
     expect(error.message).not.toContain("KV unavailable");
   });
 });
-
-// --- tryStorage ---
 
 function settle<A>(operation: string, run: () => PromiseLike<A>) {
   return Effect.runPromise(Effect.result(tryStorage(operation, run)));

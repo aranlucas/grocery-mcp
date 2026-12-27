@@ -11,7 +11,6 @@ import {
   needsCartCheck,
   needsListCheck,
   addShoppingListToCartCall,
-  createProductShoppingListCall,
   deleteShoppingList,
   loadShoppingLists,
   editShoppingListItem,
@@ -104,28 +103,6 @@ describe("view tool call helpers", () => {
     await editShoppingListItem(app, { ...item, checked: true });
 
     expect(calls.map((call) => call.arguments?.expectedVersion)).toEqual([4, 4, undefined]);
-  });
-
-  it("creates a create_shopping_list call for a selected product", () => {
-    expect(
-      createProductShoppingListCall({
-        productName: "Whole Milk",
-        quantity: 2,
-        upc: "0001111041700",
-      }),
-    ).toEqual({
-      name: "create_shopping_list",
-      arguments: {
-        name: "Whole Milk",
-        items: [
-          {
-            productName: "Whole Milk",
-            upc: "0001111041700",
-            quantity: 2,
-          },
-        ],
-      },
-    });
   });
 
   it("creates an add_shopping_list_to_cart call using listId", () => {

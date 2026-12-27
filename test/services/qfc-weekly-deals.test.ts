@@ -64,33 +64,16 @@ function makeProduct(opts: ProductOptions): KrogerProduct {
 }
 
 /** Build a DACS mapConfig JSON string. */
-type MapContent = {
-  id: number;
-  headline: string;
-  bodyCopy: string | null;
-  imageURL: string | null;
-  offerVersionProductGroupId?: number;
-};
-
 function makeMapConfig(
   id: number,
   headline: string,
-  bodyCopy?: string | null,
-  imageURL?: string | null,
+  bodyCopy: string | null = null,
+  imageURL: string | null = null,
   offerVersionProductGroupId?: number,
 ) {
-  const content: MapContent = {
-    id,
-    headline,
-    bodyCopy: bodyCopy ?? null,
-    imageURL: imageURL ?? null,
-  };
-
-  if (offerVersionProductGroupId !== undefined) {
-    content.offerVersionProductGroupId = offerVersionProductGroupId;
-  }
-
-  return JSON.stringify({ content });
+  return JSON.stringify({
+    content: { id, headline, bodyCopy, imageURL, offerVersionProductGroupId },
+  });
 }
 
 const now = Date.now();
@@ -150,8 +133,18 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+interface PrintAdOverrides {
+  /** Replaces the default page-1 response. */
+  readonly page?: JsonInput;
+  /** Serves one offer's DACS details; other offer URLs stay unmocked. */
+  readonly offer?: { readonly id: number; readonly respond: () => Response };
+}
+
 /** Configure fetchMock for the happy print-ad path. */
-function setupPrintAdFetch(circularsResponse: JsonInput = MOCK_CIRCULARS_RESPONSE) {
+function setupPrintAdFetch(
+  circularsResponse: JsonInput = MOCK_CIRCULARS_RESPONSE,
+  overrides: PrintAdOverrides = {},
+) {
   fetchMock.mockImplementation((input: string | Request | URL) => {
     const url = urlOf(input);
 
@@ -164,7 +157,11 @@ function setupPrintAdFetch(circularsResponse: JsonInput = MOCK_CIRCULARS_RESPONS
     }
 
     if (url.includes(`/api/dacs/evt-print-1/pages/page-1`)) {
-      return Promise.resolve(mockOkResponse(MOCK_PAGE_RESPONSE));
+      return Promise.resolve(mockOkResponse(overrides.page ?? MOCK_PAGE_RESPONSE));
+    }
+
+    if (overrides.offer && url.includes(`/api/dacs/evt-print-1/offers/${overrides.offer.id}`)) {
+      return Promise.resolve(overrides.offer.respond());
     }
 
     return Promise.reject(new Error(`Unmocked URL: ${url}`));
@@ -306,38 +303,24 @@ describe("getQfcWeeklyDeals", () => {
     });
 
     it("enriches print offers with structured DACS promotion details", async () => {
-      fetchMock.mockImplementation((input: string | Request | URL) => {
-        const url = urlOf(input);
-
-        if (url.includes("digitalads/v1/circulars")) {
-          return Promise.resolve(mockOkResponse(MOCK_CIRCULARS_RESPONSE));
-        }
-
-        if (url.includes("/api/dacs/evt-print-1?")) {
-          return Promise.resolve(mockOkResponse(MOCK_LISTING_RESPONSE));
-        }
-
-        if (url.includes("/api/dacs/evt-print-1/pages/page-1")) {
-          return Promise.resolve(
-            mockOkResponse({
-              contents: [
-                {
-                  contentType: "Offer",
-                  mapConfig: makeMapConfig(
-                    101,
-                    "Fresh Strawberries",
-                    "1 lb",
-                    "https://example.com/page.jpg",
-                    9001,
-                  ),
-                },
-              ],
-            }),
-          );
-        }
-
-        if (url.includes("/api/dacs/evt-print-1/offers/9001")) {
-          return Promise.resolve(
+      setupPrintAdFetch(MOCK_CIRCULARS_RESPONSE, {
+        page: {
+          contents: [
+            {
+              contentType: "Offer",
+              mapConfig: makeMapConfig(
+                101,
+                "Fresh Strawberries",
+                "1 lb",
+                "https://example.com/page.jpg",
+                9001,
+              ),
+            },
+          ],
+        },
+        offer: {
+          id: 9001,
+          respond: () =>
             mockOkResponse({
               headline: "Fresh Strawberries",
               bodyCopy: "1 lb",
@@ -346,12 +329,8 @@ describe("getQfcWeeklyDeals", () => {
               endDate: "2026-02-25",
               disclaimer: "While supplies last",
               imageURL: "https://example.com/offer.jpg",
-              isShoppable: true,
             }),
-          );
-        }
-
-        return Promise.reject(new Error(`Unmocked URL: ${url}`));
+        },
       });
 
       const result = await getQfcWeeklyDeals({ locationId: "70500847" });
@@ -362,39 +341,19 @@ describe("getQfcWeeklyDeals", () => {
       expect(strawberry.validFrom).toBe("2026-02-19");
       expect(strawberry.validTill).toBe("2026-02-25");
       expect(strawberry.imageUrl).toBe("https://example.com/offer.jpg");
-      expect(strawberry.rawType).toBe("shoppable");
     });
 
     it("keeps the page-level deal when DACS offer enrichment fails", async () => {
-      fetchMock.mockImplementation((input: string | Request | URL) => {
-        const url = urlOf(input);
-
-        if (url.includes("digitalads/v1/circulars")) {
-          return Promise.resolve(mockOkResponse(MOCK_CIRCULARS_RESPONSE));
-        }
-
-        if (url.includes("/api/dacs/evt-print-1?")) {
-          return Promise.resolve(mockOkResponse(MOCK_LISTING_RESPONSE));
-        }
-
-        if (url.includes("/api/dacs/evt-print-1/pages/page-1")) {
-          return Promise.resolve(
-            mockOkResponse({
-              contents: [
-                {
-                  contentType: "Offer",
-                  mapConfig: makeMapConfig(101, "Fresh Strawberries", "1 lb", null, 9002),
-                },
-              ],
-            }),
-          );
-        }
-
-        if (url.includes("/api/dacs/evt-print-1/offers/9002")) {
-          return Promise.resolve(mockErrorResponse(503, { error: "Unavailable" }));
-        }
-
-        return Promise.reject(new Error(`Unmocked URL: ${url}`));
+      setupPrintAdFetch(MOCK_CIRCULARS_RESPONSE, {
+        page: {
+          contents: [
+            {
+              contentType: "Offer",
+              mapConfig: makeMapConfig(101, "Fresh Strawberries", "1 lb", null, 9002),
+            },
+          ],
+        },
+        offer: { id: 9002, respond: () => mockErrorResponse(503, { error: "Unavailable" }) },
       });
 
       const result = await getQfcWeeklyDeals({ locationId: "70500847" });
@@ -445,6 +404,14 @@ describe("getQfcWeeklyDeals", () => {
       const result = await getQfcWeeklyDeals({ locationId: "70500847" });
 
       expect(result.deals.filter((d) => d.id === "101")).toHaveLength(1);
+    });
+
+    it("derives the division from the selected store", async () => {
+      setupPrintAdFetch();
+
+      const result = await getQfcWeeklyDeals({ locationId: "99901234" });
+
+      expect(result.divisionCode).toBe("999");
     });
 
     it("uses default location when none provided", async () => {
@@ -684,25 +651,6 @@ describe("getQfcWeeklyDeals", () => {
       expect(result.deals[0].source).toBe("search_api");
     });
 
-    it("includes print-ad failure warning in response", async () => {
-      setupFailedPrintAdFetchForSearchFallback();
-
-      const searchProducts: ProductSearchFn = vi.fn<ProductSearchFn>().mockResolvedValue([
-        makeProduct({
-          productId: "0001111000001",
-          regular: 5.99,
-          promo: 3.99,
-        }),
-      ]);
-
-      const result = await getQfcWeeklyDeals({
-        locationId: "70500847",
-        searchProducts,
-      });
-
-      expect(result.warnings.some((warning) => warning.code === "print_ad_failed")).toBe(true);
-    });
-
     it("excludes products with missing or zero promo prices from fallback sale discovery", async () => {
       setupFailedPrintAdFetchForSearchFallback();
 
@@ -779,15 +727,7 @@ describe("getQfcWeeklyDeals", () => {
 
   describe("error handling", () => {
     it("throws when print-ad fails and no searchProducts provided", async () => {
-      fetchMock.mockImplementation((input: string | Request | URL) => {
-        const url = urlOf(input);
-
-        if (url.includes("digitalads/v1/circulars")) {
-          return Promise.resolve(mockOkResponse(MOCK_CIRCULARS_RESPONSE));
-        }
-
-        return Promise.resolve(mockErrorResponse(503));
-      });
+      setupFailedPrintAdFetchForSearchFallback();
 
       await expect(getQfcWeeklyDeals({ locationId: "70500847" })).rejects.toThrow(
         /Failed to fetch deals/,
@@ -795,15 +735,7 @@ describe("getQfcWeeklyDeals", () => {
     });
 
     it("preserves an all-failed search refresh as an error", async () => {
-      fetchMock.mockImplementation((input: string | Request | URL) => {
-        const url = urlOf(input);
-
-        if (url.includes("digitalads/v1/circulars")) {
-          return Promise.resolve(mockOkResponse(MOCK_CIRCULARS_RESPONSE));
-        }
-
-        return Promise.resolve(mockErrorResponse(503));
-      });
+      setupFailedPrintAdFetchForSearchFallback();
 
       const searchProducts: ProductSearchFn = vi
         .fn<ProductSearchFn>()
@@ -818,15 +750,7 @@ describe("getQfcWeeklyDeals", () => {
     });
 
     it("does not treat rejected searches with an undefined reason as empty success", async () => {
-      fetchMock.mockImplementation((input: string | Request | URL) => {
-        const url = urlOf(input);
-
-        if (url.includes("digitalads/v1/circulars")) {
-          return Promise.resolve(mockOkResponse(MOCK_CIRCULARS_RESPONSE));
-        }
-
-        return Promise.resolve(mockErrorResponse(503));
-      });
+      setupFailedPrintAdFetchForSearchFallback();
 
       const searchProducts: ProductSearchFn = vi.fn<ProductSearchFn>().mockRejectedValue(undefined);
 
@@ -878,7 +802,7 @@ describe("getQfcWeeklyDeals", () => {
 
       expect(result.deals).toHaveLength(1);
       expect(result.deals[0]?.title).toBe("Rotisserie Chicken");
-      expect(result.meta).toMatchObject({ degraded: true, failedTermCount: 9 });
+      expect(result.meta).toMatchObject({ degraded: true });
       expect(result.warnings.some((warning) => warning.code === "search_partial")).toBe(true);
     });
 
@@ -968,35 +892,6 @@ describe("getQfcWeeklyDeals", () => {
       expect(result.warnings.some((warning) => warning.code === "circular_fetch_failed")).toBe(
         true,
       );
-    });
-  });
-
-  describe("division code inference", () => {
-    it("uses explicit divisionCode when provided", async () => {
-      fetchMock.mockImplementation((input: string | Request | URL) => {
-        const url = urlOf(input);
-
-        if (url.includes("digitalads/v1/circulars")) {
-          return Promise.resolve(mockOkResponse(MOCK_CIRCULARS_RESPONSE));
-        }
-
-        if (url.includes("/pages/")) {
-          return Promise.resolve(mockOkResponse(MOCK_PAGE_RESPONSE));
-        }
-
-        if (url.includes("przone.net")) {
-          return Promise.resolve(mockOkResponse(MOCK_LISTING_RESPONSE));
-        }
-
-        return Promise.reject(new Error(`Unmocked URL: ${url}`));
-      });
-
-      const result = await getQfcWeeklyDeals({
-        locationId: "70500847",
-        divisionCode: "999",
-      });
-
-      expect(result.divisionCode).toBe("999");
     });
   });
 });

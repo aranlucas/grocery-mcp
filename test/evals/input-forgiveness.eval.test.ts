@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   type KrogerFetchStub,
-  type ToolCallResult,
+  callToolSafely,
   contentText,
   createEvalMcpClient,
   installKrogerFetchStub,
@@ -35,24 +35,7 @@ describe("input forgiveness", () => {
   });
 
   /** callTool never throws here — schema failures come back as isError results. */
-  async function call(name: string, args: ToolArguments): Promise<ToolCallResult> {
-    try {
-      return await client.callTool({
-        name,
-        arguments: args,
-      });
-    } catch (error) {
-      return {
-        isError: true,
-        content: [
-          {
-            type: "text",
-            text: error instanceof Error ? error.message : String(error),
-          },
-        ],
-      };
-    }
-  }
+  const call = (name: string, args: ToolArguments) => callToolSafely(client, name, args);
 
   describe("normalized (must succeed)", () => {
     it("accepts an unpadded UPC and pads it to 13 digits", async () => {
@@ -128,22 +111,6 @@ describe("input forgiveness", () => {
       });
 
       expect(result.isError, contentText(result)).toBeTruthy();
-    });
-
-    it("rejects productId instead of terms", async () => {
-      const result = await call("search_products", {
-        productId: "1111041700",
-      });
-
-      expect(result.isError).toBe(true);
-    });
-
-    it("rejects productRef instead of terms", async () => {
-      const result = await call("search_products", {
-        productRef: "kroger:0001111041700",
-      });
-
-      expect(result.isError).toBe(true);
     });
 
     it("rejects search_products without terms", async () => {

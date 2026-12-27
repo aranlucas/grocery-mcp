@@ -23,4 +23,21 @@ describe("classifyExpiry", () => {
       daysUntil: 0,
     });
   });
+
+  it("treats a date-only expiry as good through that calendar day", () => {
+    const day = "2026-12-24";
+
+    expect(classifyExpiry(day, Date.parse("2026-12-23T10:00:00Z"))).toEqual({
+      status: "soon",
+      daysUntil: 1,
+    });
+    expect(classifyExpiry(day, Date.parse("2026-12-24T10:00:00Z"))).toEqual({
+      status: "today",
+      daysUntil: 0,
+    });
+    expect(classifyExpiry(day, Date.parse("2026-12-25T00:00:00Z"))).toEqual({
+      status: "expired",
+      daysUntil: -1,
+    });
+  });
 });

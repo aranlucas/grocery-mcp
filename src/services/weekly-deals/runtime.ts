@@ -35,15 +35,11 @@ export function createWeeklyDealsLoader(
         locationId,
         prioritize,
         known,
+        searchProducts: adOnly
+          ? undefined
+          : createProductSearch(dependencies.productClient, signal),
+        signal,
       };
-
-      if (!adOnly) {
-        options.searchProducts = createProductSearch(dependencies.productClient, signal);
-      }
-
-      if (signal) {
-        options.signal = signal;
-      }
 
       return (dependencies.fetchDeals ?? getQfcWeeklyDeals)(options);
     },

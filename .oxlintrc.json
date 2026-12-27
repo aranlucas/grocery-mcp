@@ -4,27 +4,10 @@
     "./node_modules/@aranlucas/oxforge/configs/recommended.json",
     "./node_modules/@aranlucas/oxforge/configs/react.json",
     "./node_modules/@aranlucas/oxforge/configs/vitest.json",
-    "./node_modules/@aranlucas/oxforge/configs/tailwind.json",
-    "./node_modules/@aranlucas/oxforge/configs/type-aware.json"
+    "./node_modules/@aranlucas/oxforge/configs/tailwind.json"
   ],
   "jsPlugins": ["oxlint-tailwindcss", "@shadcn/lint"],
-  "plugins": [
-    "eslint",
-    "typescript",
-    "oxc",
-    "unicorn",
-    "import",
-    "react",
-    "react-perf",
-    "jsx-a11y",
-    "promise",
-    "node",
-    "vitest"
-  ],
-  "env": {
-    "builtin": true
-  },
-  "globals": {},
+  "plugins": ["react-perf"],
   "settings": {
     "shadcn": {
       "componentImports": [
@@ -36,32 +19,11 @@
       "entryPoint": "views/styles.css",
       "timeout": 120000
     },
-    "jsx-a11y": {
-      "polymorphicPropName": null,
-      "components": {},
-      "attributes": {}
-    },
-    "next": {
-      "rootDir": []
-    },
     "react": {
       "formComponents": [],
       "linkComponents": [],
       "version": "19.0",
       "componentWrapperFunctions": []
-    },
-    "jsdoc": {
-      "ignorePrivate": false,
-      "ignoreInternal": false,
-      "ignoreReplacesDocs": true,
-      "overrideReplacesDocs": true,
-      "augmentsExtendsReplacesDocs": false,
-      "implementsReplacesDocs": false,
-      "exemptDestructuredRootsFromChecks": false,
-      "tagNamePreference": {}
-    },
-    "vitest": {
-      "typecheck": false
     }
   },
   "rules": {
@@ -84,16 +46,7 @@
         "allow": ["_meta", "_tag", "_unsafeUnwrap", "_unsafeUnwrapErr"]
       }
     ],
-    "react-perf/jsx-no-new-function-as-prop": "error",
-    "react-perf/jsx-no-jsx-as-prop": "error",
-    "react-perf/jsx-no-new-object-as-prop": "error",
     "jsx-a11y/alt-text": "error",
-    "vitest/valid-expect": [
-      "error",
-      {
-        "maxArgs": 2
-      }
-    ],
     "eslint/no-console": [
       "error",
       {
@@ -110,7 +63,9 @@
   "overrides": [
     {
       "files": ["src/errors.ts"],
-      "rules": { "eslint/max-classes-per-file": "off" }
+      "rules": {
+        "eslint/max-classes-per-file": "off"
+      }
     },
     {
       "files": [
@@ -120,7 +75,15 @@
         "views/app/meal-plan-calls.ts",
         "views/app/views/meal-plan.tsx"
       ],
-      "rules": { "eslint/complexity": ["error", { "max": 9, "variant": "classic" }] }
+      "rules": {
+        "eslint/complexity": [
+          "error",
+          {
+            "max": 9,
+            "variant": "classic"
+          }
+        ]
+      }
     },
     {
       "files": ["test/strict-fake.ts", "test/promise-ports.ts"],
@@ -147,10 +110,6 @@
                 "allow": ["layout", "spacing"]
               },
               {
-                "pattern": "^CarouselItem$",
-                "allow": ["layout", "ps"]
-              },
-              {
                 "pattern": "^Skeleton$",
                 "allow": ["layout", "rounded"]
               }
@@ -168,12 +127,7 @@
       }
     },
     {
-      "files": [
-        "src/errors.ts",
-        "src/utils/result.ts",
-        "src/utils/user-storage.ts",
-        "test/auth-stub.mjs"
-      ],
+      "files": ["src/errors.ts", "src/utils/result.ts", "test/auth-stub.mjs"],
       "rules": {
         "anti-slop/no-runtime-typeof": "off"
       }
@@ -182,7 +136,6 @@
       "files": [
         "src/utils/result.ts",
         "src/utils/request-identity.ts",
-        "src/utils/toon.ts",
         "test/v2-tool-handler.ts",
         "test/evals/harness.ts"
       ],
@@ -197,7 +150,7 @@
       }
     },
     {
-      "files": ["src/errors.ts", "src/services/kroger/weekly-deals.d.ts"],
+      "files": ["src/errors.ts"],
       "rules": {
         "anti-slop/no-unsafe-dictionary-type": "off"
       }
@@ -230,7 +183,6 @@
         "src/services/weekly-deals/runtime.ts",
         "src/tools/cart.ts",
         "src/utils/d1-shopping-storage.ts",
-        "src/utils/user-storage.ts",
         "views/preview-app.tsx",
         "views/shopping-app.tsx"
       ],
@@ -267,33 +219,13 @@
       "rules": {
         "unicorn/no-object-as-default-parameter": "off"
       }
-    },
-    {
-      "files": ["src/utils/user-storage.ts"],
-      "rules": {
-        "eslint/max-classes-per-file": ["error", 2]
-      }
     }
   ],
   "ignorePatterns": [
     "src/services/kroger/cart.d.ts",
     "src/services/kroger/location.d.ts",
     "src/services/kroger/product.d.ts",
-    "src/services/kroger/identity.d.ts",
     "views/shared/ui/**",
-    "dist/**",
-    "coverage/**",
-    ".agent/**",
-    ".agents/**",
-    ".claude/**",
-    ".codex/**",
-    ".continue/**",
-    ".cursor/**",
-    ".gemini/**",
-    ".opencode/**",
-    ".pi/**",
-    ".roo/**",
-    ".windsurf/**",
     "**/node_modules/**",
     "**/dist/**",
     "**/build/**",
