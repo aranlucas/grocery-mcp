@@ -66,7 +66,7 @@ const productSchema = Schema.Struct({
   regularPrice: Schema.optional(Schema.Finite),
   imageUrl: Schema.optional(Schema.String),
   url: Schema.optional(Schema.String),
-  available: Schema.Boolean,
+  available: Schema.optional(Schema.Boolean),
   pickup: Schema.optional(Schema.Boolean),
   aisle: Schema.mutableKey(
     Schema.optional(

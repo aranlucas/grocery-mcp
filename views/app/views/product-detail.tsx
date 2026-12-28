@@ -45,7 +45,7 @@ export function ProductDetailView({ data, app, canCallTools }: ProductDetailView
           <ProductActions
             app={app}
             upc={upc}
-            cartDisabled={!product.available}
+            cartDisabled={product.available === false}
             name={name}
             price={product.price}
             disabled={!canCallTools}

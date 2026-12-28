@@ -1,3 +1,4 @@
+import { Predicate } from "effect";
 import type { ProductData } from "../../app-results.js";
 import type { components } from "./product.js";
 import { normalizeKrogerPrice } from "./price.js";
@@ -62,6 +63,22 @@ export function toProductPageUrl(path: string | undefined): string | undefined {
   }
 }
 
+export function toProductOffer(item?: components["schemas"]["products.productItemModel"]) {
+  const stock = item?.inventory?.stockLevel;
+  const pickup = item?.fulfillment?.curbside;
+
+  return {
+    ...normalizeKrogerPrice(item?.price),
+    available:
+      stock === "TEMPORARILY_OUT_OF_STOCK"
+        ? false
+        : stock === "HIGH" || stock === "LOW"
+          ? true
+          : undefined,
+    pickup: Predicate.isBoolean(pickup) ? pickup : undefined,
+  };
+}
+
 export function toProductData(
   product: Product,
   includeLocation = false,
@@ -79,14 +96,11 @@ export function toProductData(
     upc,
     name: product.description ?? "Unknown product",
     brand: product.brand,
-    ...normalizeKrogerPrice(item?.price),
+    ...toProductOffer(item),
     size: item?.size,
     category: product.categories?.[0],
     imageUrl: toImageUrl(product),
     url: toProductPageUrl(product.productPageURI),
-    // Missing stock data is not evidence that a listed product is unavailable.
-    available: item?.inventory?.stockLevel !== "TEMPORARILY_OUT_OF_STOCK",
-    pickup: item?.fulfillment?.curbside === true,
   };
 
   if (includeLocation) {

@@ -4,7 +4,7 @@ import type { components as ProductComponents } from "@/services/kroger/product.
 
 import { toProductData, toProductPageUrl } from "@/services/kroger/product-data.js";
 
-type StockAvailabilityCase = { stockLevel: Inventory["stockLevel"]; available: boolean };
+type StockAvailabilityCase = { stockLevel: Inventory["stockLevel"]; available?: boolean };
 
 type Product = ProductComponents["schemas"]["products.productModel"];
 
@@ -15,7 +15,7 @@ describe("toProductData", () => {
     { stockLevel: "HIGH", available: true },
     { stockLevel: "LOW", available: true },
     { stockLevel: "TEMPORARILY_OUT_OF_STOCK", available: false },
-    { stockLevel: undefined, available: true },
+    { stockLevel: undefined, available: undefined },
   ])("reports $stockLevel stock as available=$available", ({ stockLevel, available }) => {
     const product = toProductData({
       upc: "0001111041700",
@@ -26,11 +26,11 @@ describe("toProductData", () => {
   });
 
   it.each([
-    { fulfillment: { instore: true }, pickup: false },
+    { fulfillment: { instore: true }, pickup: undefined },
     { fulfillment: { curbside: false, instore: true }, pickup: false },
     { fulfillment: { curbside: true, instore: false }, pickup: true },
-    { fulfillment: undefined, pickup: false },
-  ])("requires curbside fulfillment for pickup: $fulfillment", ({ fulfillment, pickup }) => {
+    { fulfillment: undefined, pickup: undefined },
+  ])("preserves the reported pickup status for $fulfillment", ({ fulfillment, pickup }) => {
     expect(toProductData({ upc: "0001111041700", items: [{ fulfillment }] }).pickup).toBe(pickup);
   });
 
@@ -43,6 +43,10 @@ describe("toProductData", () => {
     { price: { regular: 4, promo: 4 }, expected: { price: 4 } },
     { price: { regular: 4 }, expected: { price: 4 } },
     { price: { promo: 3 }, expected: { price: 3 } },
+    { price: { regular: 0, promo: 3 }, expected: { price: 3 } },
+    { price: { regular: 0, promo: 0 }, expected: {} },
+    { price: { regular: 4, promo: Number.POSITIVE_INFINITY }, expected: { price: 4 } },
+    { price: { regular: Number.NaN, promo: -1 }, expected: {} },
     { price: undefined, expected: {} },
   ])("preserves current and sale prices for $price", ({ price, expected }) => {
     const product = toProductData({
@@ -138,8 +142,6 @@ describe("toProductData", () => {
     await expect(Response.json(product).json()).resolves.toEqual({
       upc: "123",
       name: "Unknown product",
-      available: true,
-      pickup: false,
     });
   });
 

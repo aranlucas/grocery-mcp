@@ -76,6 +76,7 @@ function makeProduct(overrides: Partial<Product> = {}): Product {
       {
         itemId: "item-001",
         size: "1 gal",
+        inventory: { stockLevel: "HIGH" },
         price: { regular: 3.99, promo: 2.99 },
         fulfillment: {
           curbside: true,
@@ -426,6 +427,31 @@ describe("search_products", () => {
     expect(products[1].upc).toBe("1111111111111"); // no-pickup product sorted after
   });
 
+  it("keeps incomplete matches alongside priced products without guessing store data", async () => {
+    const partial = makeProduct({
+      upc: "0001111041800",
+      items: [{ price: { regular: 0 }, fulfillment: { instore: true } }],
+    });
+
+    registerProducts(async () => makeSearchResponse([partial, makeProduct()]));
+
+    const result = await getCapturedHandler("search_products")({
+      terms: ["milk"],
+      storeId: "99887766",
+    });
+
+    const { results, totalProducts } = parseToolPayload(appPayloadSchemas.search_products, result);
+    const [priced, incomplete] = results[0].products;
+    expect(totalProducts).toBe(2);
+    expect(priced).toMatchObject({ price: 2.99, available: true, pickup: true });
+    expect(incomplete.upc).toBe(partial.upc);
+    expect(incomplete.price).toBeUndefined();
+    expect(incomplete.pickup).toBeUndefined();
+    expect(incomplete.available).toBeUndefined();
+    expect(result.text).toContain("price unavailable | pickup: unknown | stock unknown");
+    expect(result.text).not.toContain("$0.00");
+  });
+
   it("projects structuredContent to view fields and omits catalog-only metadata", async () => {
     const product = makeProduct();
     product.aliasProductIds = ["alias-upc"];
@@ -673,6 +699,7 @@ describe("search_products UPC terms", () => {
               price: { regular: 2.49 },
               fulfillment: { curbside: true },
             },
+            { itemId: "0001111041900", price: { regular: 0, promo: 0 } },
           ],
           allergensDescription: "Contains milk",
           organicClaimName: "USDA Organic",
@@ -706,6 +733,9 @@ describe("search_products UPC terms", () => {
 
     expect(text).toContain("other variants:");
     expect(text).toContain("upc=0001111041800 | half gal | $2.49");
+    expect(text).toContain(
+      "upc=0001111041900 | price unavailable | pickup: unknown | stock unknown",
+    );
     expect(text).toContain("claims: USDA Organic, SNAP eligible");
     expect(text).toContain("allergens: Contains milk");
     expect(text).toContain("ingredients: Organic milk, vitamin D3.");
