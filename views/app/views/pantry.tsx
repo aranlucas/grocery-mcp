@@ -7,26 +7,30 @@ import {
   sendUserMessage,
 } from "../../shared/types.js";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 
-import { useRowAction } from "../../shared/hooks.js";
+import { useResettableState, useRowAction } from "../../shared/hooks.js";
+
+import { watchPantryExpiry } from "../pantry-expiry.js";
 
 import { Badge } from "../../shared/ui/badge";
-import { Separator } from "../../shared/ui/separator";
-
 import { ActionButton, PartialListNote, SectionHeader } from "../../shared/components.js";
 import { EmptyState } from "../../shared/status.js";
-import { classifyExpiry, isDateOnly } from "../../../src/services/expiry.js";
+import {
+  classifyExpiry,
+  isDateOnly,
+  type ExpiryClassification,
+} from "../../../src/services/expiry.js";
 import { PantryGlyph, RemoveIcon } from "../../shared/glyphs.js";
 
-type ExpiryBadgeProps = { expiresAt: string | undefined; now: number };
+type ExpiryBadgeProps = { expiresAt: string | undefined; expiry: ExpiryClassification };
 
 type PantryItemProps = {
   item: PantryItemData;
   canCallTools: boolean;
   onRemove: (name: string) => Promise<void>;
   onUse: (name: string) => Promise<void>;
-  now: number;
+  expiry: ExpiryClassification;
 };
 
 type PantryViewProps = {
@@ -40,9 +44,7 @@ const REMOVE_ICON = <RemoveIcon />;
 
 const EMPTY_PANTRY_ICON = <PantryGlyph className="size-5" />;
 
-function ExpiryBadge({ expiresAt, now }: ExpiryBadgeProps) {
-  const expiry = classifyExpiry(expiresAt, now);
-
+function ExpiryBadge({ expiresAt, expiry }: ExpiryBadgeProps) {
   if (expiry.status === "none" || expiry.status === "invalid") {
     return null;
   }
@@ -84,7 +86,7 @@ function ExpiryBadge({ expiresAt, now }: ExpiryBadgeProps) {
   );
 }
 
-function PantryItemRow({ item, canCallTools, onRemove, onUse, now }: PantryItemProps) {
+function PantryItemRow({ item, canCallTools, onRemove, onUse, expiry }: PantryItemProps) {
   const useOne = useCallback(() => onUse(item.productName), [item.productName, onUse]);
   const removeItem = useCallback(() => onRemove(item.productName), [item.productName, onRemove]);
 
@@ -92,7 +94,6 @@ function PantryItemRow({ item, canCallTools, onRemove, onUse, now }: PantryItemP
 
   const [removeState, handleRemove] = useRowAction(removeItem, "done");
 
-  const expiry = classifyExpiry(item.expiresAt, now);
   const isExpiringSoon = expiry.status === "today" || expiry.status === "soon";
 
   return (
@@ -109,7 +110,7 @@ function PantryItemRow({ item, canCallTools, onRemove, onUse, now }: PantryItemP
         <div className="truncate text-sm font-medium text-gray-900">{item.productName}</div>
         <div className="mbs-0.5 flex flex-wrap items-center gap-1.5">
           <span className="font-mono text-xs text-gray-400">×{item.quantity}</span>
-          <ExpiryBadge expiresAt={item.expiresAt} now={now} />
+          <ExpiryBadge expiresAt={item.expiresAt} expiry={expiry} />
         </div>
       </div>
 
@@ -117,7 +118,7 @@ function PantryItemRow({ item, canCallTools, onRemove, onUse, now }: PantryItemP
         state={consumeState}
         onClick={handleUse}
         disabled={!canCallTools || removeState !== "idle"}
-        idleLabel="Use one"
+        idleLabel={expiry.status === "expired" ? "Remove one" : "Use one"}
         loadingLabel="Updating…"
         failLabel="Retry"
         labelContext={item.productName}
@@ -143,17 +144,25 @@ function PantryItemRow({ item, canCallTools, onRemove, onUse, now }: PantryItemP
 
 export function PantryView({ data, setData, app, canCallTools }: PantryViewProps) {
   const { items, actionDetail, total = items.length } = data;
-  const [now] = useState(() => Date.now());
+  const [now, setNow] = useResettableState(items, Date.now);
 
-  const { expiring = [], nonExpiring = [] } = useMemo(
-    () =>
-      Object.groupBy(items, (item) => {
-        const { status } = classifyExpiry(item.expiresAt, now);
+  useEffect(() => watchPantryExpiry(items, setNow), [items, setNow]);
 
-        return status === "today" || status === "soon" ? "expiring" : "nonExpiring";
-      }),
-    [items, now],
-  );
+  const {
+    expired = [],
+    expiring = [],
+    regular = [],
+  } = useMemo(() => {
+    const rows = items.map((item) => ({ item, expiry: classifyExpiry(item.expiresAt, now) }));
+
+    return Object.groupBy(rows, ({ expiry: { status } }) => {
+      if (status === "expired") {
+        return "expired";
+      }
+
+      return status === "today" || status === "soon" ? "expiring" : "regular";
+    });
+  }, [items, now]);
 
   const handleRemove = useCallback(
     async (name: string) => {
@@ -190,7 +199,7 @@ export function PantryView({ data, setData, app, canCallTools }: PantryViewProps
 
     sendUserMessage(
       app,
-      `Suggest a few recipes I can make from what's currently in my pantry.${focus}`,
+      `Suggest a few recipes I can make from what's currently in my pantry. Exclude expired items.${focus}`,
     ).catch(console.error);
   }, [app, expiring.length]);
 
@@ -215,7 +224,7 @@ export function PantryView({ data, setData, app, canCallTools }: PantryViewProps
         subtitle={actionDetail}
       />
 
-      {items.length >= 3 && (
+      {expiring.length + regular.length >= 3 && (
         <div className="mbe-3 flex justify-end">
           <button
             type="button"
@@ -241,57 +250,51 @@ export function PantryView({ data, setData, app, canCallTools }: PantryViewProps
         </div>
       )}
 
-      {expiring.length > 0 && (
-        <>
-          <div className="mbe-1 flex items-center gap-2">
-            <svg
-              aria-hidden="true"
-              className="size-3.5 shrink-0 text-amber-500"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth={2}
-              stroke="currentColor"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z"
-              />
-            </svg>
-            <span className="text-xs font-semibold tracking-wider text-amber-700 uppercase">
-              Use soon · {expiring.length}
-            </span>
-          </div>
-          <div className="divide-y divide-border">
-            {expiring.map((item) => (
-              <PantryItemRow
-                key={item.productName}
-                item={item}
-                canCallTools={canCallTools}
-                onRemove={handleRemove}
-                onUse={handleUse}
-                now={now}
-              />
-            ))}
-          </div>
-          {nonExpiring.length > 0 && <Separator className="my-3" />}
-        </>
-      )}
-
-      {nonExpiring.length > 0 && (
-        <div className="divide-y divide-border">
-          {nonExpiring.map((item) => (
+      {/* Keep each row mounted across groups so pending actions retain their state. */}
+      <div className="divide-y divide-border">
+        {[...expired, ...expiring, ...regular].map((row) => (
+          <div key={row.item.productName}>
+            {row === expired[0] && (
+              <h2 className="mbe-1 text-xs font-semibold tracking-wider text-destructive uppercase">
+                Expired · {expired.length}
+              </h2>
+            )}
+            {row === expiring[0] && (
+              <div className="mbe-1 flex items-center gap-2 pbs-2">
+                <svg
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0 text-amber-500"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  strokeWidth={2}
+                  stroke="currentColor"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z"
+                  />
+                </svg>
+                <h2 className="text-xs font-semibold tracking-wider text-amber-700 uppercase">
+                  Use soon · {expiring.length}
+                </h2>
+              </div>
+            )}
+            {row === regular[0] && (expired.length > 0 || expiring.length > 0) && (
+              <h2 className="mbe-1 pbs-2 text-xs font-semibold tracking-wider text-gray-500 uppercase">
+                Other items · {regular.length}
+              </h2>
+            )}
             <PantryItemRow
-              key={item.productName}
-              item={item}
+              item={row.item}
+              expiry={row.expiry}
               canCallTools={canCallTools}
               onRemove={handleRemove}
               onUse={handleUse}
-              now={now}
             />
-          ))}
-        </div>
-      )}
+          </div>
+        ))}
+      </div>
       {total > items.length && <PartialListNote />}
     </div>
   );
