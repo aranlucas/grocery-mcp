@@ -30,8 +30,6 @@ type DisplayModeToggleProps = {
 
 type ProductDisplayProps = { product: ProductData };
 
-type FulfillmentTag = { label: string; tone: "info" | "danger" };
-
 type ActionButtonProps = {
   state: "idle" | "loading" | "done" | "error";
   onClick: () => void | Promise<void>;
@@ -180,23 +178,24 @@ export function DisplayModeToggle({ app, hostContext }: DisplayModeToggleProps) 
 }
 
 export function FulfillmentTags({ product }: ProductDisplayProps) {
-  const tags: Array<FulfillmentTag> = product.pickup ? [{ label: "Pickup", tone: "info" }] : [];
-
-  if (!product.available) {
-    tags.push({ label: "Out of Stock", tone: "danger" });
-  }
-
-  if (tags.length === 0) {
-    return null;
+  if (product.available === false) {
+    return (
+      <Badge variant="outline" tone="danger">
+        Out of Stock
+      </Badge>
+    );
   }
 
   return (
     <div className="mbs-1.5 flex flex-wrap gap-1">
-      {tags.map((t) => (
-        <Badge key={t.label} variant="outline" tone={t.tone}>
-          {t.label}
+      <Badge variant="outline" tone={product.pickup ? "info" : "muted"}>
+        {product.pickup === undefined ? "Pickup unknown" : product.pickup ? "Pickup" : "No pickup"}
+      </Badge>
+      {product.available === undefined && (
+        <Badge variant="outline" tone="muted">
+          Stock unknown
         </Badge>
-      ))}
+      )}
     </div>
   );
 }
@@ -678,7 +677,7 @@ export function ProductCard({ app, product, canCallTools, onAddToList }: Product
           <ProductActions
             app={app}
             upc={upc}
-            cartDisabled={!product.available}
+            cartDisabled={product.available === false}
             name={name}
             price={product.price}
             disabled={!canCallTools}

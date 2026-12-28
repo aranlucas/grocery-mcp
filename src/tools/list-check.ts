@@ -68,8 +68,7 @@ function toStoreProduct(product: Product, upc: string, modality: Modality): Stor
     brand: product.brand,
     size: variant?.size,
     categories: product.categories ?? [],
-    // Kroger sends 0 when it has no price.
-    price: price !== undefined && price > 0 ? price : undefined,
+    price,
     stock: stockLevel && STOCK[stockLevel],
     offer: fulfillment && (requested ? "requested" : sold ? "other" : "none"),
   };

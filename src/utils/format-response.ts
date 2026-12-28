@@ -1,13 +1,12 @@
 import { estimateListTotal } from "../domain/list-total.js";
 import { errorRecovery } from "../errors.js";
 import { classifyExpiry } from "../services/expiry.js";
-import { formatKrogerPrice } from "../services/kroger/price.js";
 
 import type { components as LocationComponents } from "../services/kroger/location.js";
 import type { components as ProductComponents } from "../services/kroger/product.js";
 import type { ProductData } from "../app-results.js";
 import type { ProductSearchResult } from "../services/kroger/search.js";
-import { toProductData } from "../services/kroger/product-data.js";
+import { toProductData, toProductOffer } from "../services/kroger/product-data.js";
 import type {
   EquipmentItem,
   PantryItem,
@@ -121,6 +120,36 @@ export function formatShoppingListItemCompact(item: ShoppingListItem): string {
 // the React views because some hosts also expose it to the model.
 // ---------------------------------------------------------------------------
 
+function formatProductOffer(
+  product: Pick<ProductData, "price" | "regularPrice" | "pickup" | "available">,
+) {
+  const parts: string[] = [];
+
+  if (product.price !== undefined) {
+    parts.push(
+      product.regularPrice !== undefined
+        ? `$${product.price.toFixed(2)} (was $${product.regularPrice.toFixed(2)})`
+        : `$${product.price.toFixed(2)}`,
+    );
+  } else {
+    parts.push("price unavailable");
+  }
+
+  if (product.available === false) {
+    parts.push("out of stock");
+
+    return parts;
+  }
+
+  parts.push(`pickup: ${product.pickup === undefined ? "unknown" : product.pickup ? "yes" : "no"}`);
+
+  if (product.available === undefined) {
+    parts.push("stock unknown");
+  }
+
+  return parts;
+}
+
 export function formatProductLine(product: ProductData, options: ProductLineOptions = {}): string {
   const parts: string[] = [`upc=${product.upc}`, product.name];
 
@@ -132,19 +161,7 @@ export function formatProductLine(product: ProductData, options: ProductLineOpti
     parts.push(product.size);
   }
 
-  if (product.price !== undefined) {
-    parts.push(
-      product.regularPrice !== undefined
-        ? `$${product.price.toFixed(2)} (was $${product.regularPrice.toFixed(2)})`
-        : `$${product.price.toFixed(2)}`,
-    );
-  }
-
-  parts.push(`pickup: ${product.pickup ? "yes" : "no"}`);
-
-  if (!product.available) {
-    parts.push("out of stock");
-  }
+  parts.push(...formatProductOffer(product));
 
   const aisle = product.aisle;
 
@@ -357,18 +374,7 @@ function formatExactProductLines(product: Product, upc: string): string[] {
         parts.push(item.size);
       }
 
-      const price = formatKrogerPrice(item.price);
-
-      if (price) {
-        parts.push(price);
-      }
-
-      parts.push(`pickup: ${item.fulfillment?.curbside ? "yes" : "no"}`);
-
-      if (item.inventory?.stockLevel === "TEMPORARILY_OUT_OF_STOCK") {
-        parts.push("out of stock");
-      }
-
+      parts.push(...formatProductOffer(toProductOffer(item)));
       lines.push(`  - ${parts.join(" | ")}`);
     }
   }
