@@ -34,7 +34,7 @@ export default defineConfig(({ mode }) => {
         // denies serving this config's imports, so the Worker could not load that module.
         BETTER_AUTH_JWKS_URL: local
           ? bindings.secret()
-          : bindings.text("https://auth.aranlucas.workers.dev/api/auth/jwks"),
+          : bindings.text("https://auth.lucasarango.space/api/auth/jwks"),
         AUTH: bindings.worker({ worker: "auth", exportName: "KrogerTokens" }),
         MCP_ALLOWED_ORIGINS: local ? bindings.secret() : bindings.text("[]"),
         USER_DATA_KV: bindings.kv({

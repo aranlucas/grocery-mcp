@@ -26,7 +26,7 @@ it("serves concurrent MCP requests while sharing one cold signing-key fetch", as
     throw new Error("Expected a Worker bundle");
   }
 
-  const issuer = "https://auth.aranlucas.workers.dev/api/auth";
+  const issuer = "https://auth.lucasarango.space/api/auth";
   const resource = "https://example.com/mcp";
   const { publicKey, privateKey } = await generateKeyPair("RS256");
   const key = { ...(await exportJWK(publicKey)), kid: "test", alg: "RS256", use: "sig" };
