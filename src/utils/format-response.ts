@@ -111,14 +111,12 @@ export function formatShoppingListItemCompact(item: ShoppingListItem): string {
   return parts.join(" | ");
 }
 
-// ---------------------------------------------------------------------------
 // MARKDOWN: model-facing formatters for small-model reliability.
 //
 // Plain markdown lines with explicit `key=value` labels for the fields a
 // small model must transcribe (e.g., copying a upc into another tool call).
 // `structuredContent` is separately projected to the fields used by
 // the React views because some hosts also expose it to the model.
-// ---------------------------------------------------------------------------
 
 function formatProductOffer(
   product: Pick<ProductData, "price" | "regularPrice" | "pickup" | "available">,
