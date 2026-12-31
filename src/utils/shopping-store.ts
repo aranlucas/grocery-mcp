@@ -22,22 +22,16 @@ export type StoreEffect<A> = Effect.Effect<A, unknown>;
 export interface PreferredLocationStore {
   get(): StoreEffect<PreferredLocation | null>;
   set(location: PreferredLocation): StoreEffect<void>;
-  delete(): StoreEffect<void>;
 }
 
-/** Durable pantry data scoped to one verified Kroger shopper. */
+/** Durable pantry data scoped to one verified Kroger shopper. `updateInventory` changes it. */
 export interface PantryStore {
   getAll(): StoreEffect<PantryItem[]>;
-  add(items: PantryItem | PantryItem[]): StoreEffect<PantryItem[]>;
-  remove(names: string | string[]): StoreEffect<PantryItem[]>;
-  consume(items: Array<{ name: string; quantity?: number }>): StoreEffect<PantryItem[]>;
 }
 
-/** Durable kitchen-equipment data scoped to one verified Kroger shopper. */
+/** Durable kitchen equipment for one verified Kroger shopper. `updateInventory` changes it. */
 export interface EquipmentStore {
   getAll(): StoreEffect<EquipmentItem[]>;
-  add(items: EquipmentItem | EquipmentItem[]): StoreEffect<EquipmentItem[]>;
-  remove(names: string | string[]): StoreEffect<EquipmentItem[]>;
 }
 
 /** Durable named shopping-list data scoped to one verified Kroger shopper. */

@@ -76,8 +76,8 @@ export interface CartJournalStorage {
 export type TestStorage = PromisePort<ShoppingStore> & CartJournalStorage;
 
 export function makeStorage(overrides: Partial<TestStorage> = {}): TestStorage {
-  const pantryItems: PantryItem[] = [];
-  const equipmentItems: EquipmentItem[] = [];
+  let pantryItems: PantryItem[] = [];
+  let equipmentItems: EquipmentItem[] = [];
   const orders: OrderRecord[] = [];
   const preferredLocations: PreferredLocation[] = [];
   const createdLists: ShoppingList[] = [];
@@ -100,11 +100,24 @@ export function makeStorage(overrides: Partial<TestStorage> = {}): TestStorage {
       addEquipment,
       removeEquipment,
     }) => {
-      await storage.pantry.remove(setPantry.map((item) => item.productName));
-      await storage.pantry.add([...setPantry, ...addPantry]);
-      await storage.pantry.consume(consumePantry);
-      await storage.equipment.add(addEquipment);
-      await storage.equipment.remove(removeEquipment);
+      const replaced = new Set(setPantry.map((item) => item.productName));
+      pantryItems = pantryItems.filter((item) => !replaced.has(item.productName));
+      pantryItems.push(...setPantry, ...addPantry);
+
+      for (const { name, quantity = Infinity } of consumePantry) {
+        const stored = pantryItems.find(
+          (item) => item.productName.trim().toLowerCase() === name.trim().toLowerCase(),
+        );
+
+        if (stored) {
+          stored.quantity -= quantity;
+          pantryItems = pantryItems.filter((item) => item.quantity > 0);
+        }
+      }
+
+      equipmentItems = [...equipmentItems, ...addEquipment].filter(
+        (item) => !removeEquipment.includes(item.equipmentName),
+      );
 
       return {
         pantry: pantryItems,
@@ -113,65 +126,8 @@ export function makeStorage(overrides: Partial<TestStorage> = {}): TestStorage {
         unmatchedEquipment: [],
       };
     },
-    pantry: {
-      add: async (items: PantryItem | PantryItem[]) => {
-        pantryItems.push(...(Array.isArray(items) ? items : [items]));
-
-        return pantryItems;
-      },
-      remove: async (names: string | string[]) => {
-        for (const productName of Array.isArray(names) ? names : [names]) {
-          const index = pantryItems.findIndex((item) => item.productName === productName);
-
-          if (index >= 0) {
-            pantryItems.splice(index, 1);
-          }
-        }
-
-        return pantryItems;
-      },
-      getAll: async () => pantryItems,
-      consume: async (items) => {
-        for (const removal of items) {
-          const index = pantryItems.findIndex(
-            (item) => item.productName.trim().toLowerCase() === removal.name.trim().toLowerCase(),
-          );
-
-          const stored = pantryItems[index];
-
-          if (!stored) {
-            continue;
-          }
-
-          if (removal.quantity === undefined || removal.quantity >= stored.quantity) {
-            pantryItems.splice(index, 1);
-          } else {
-            stored.quantity -= removal.quantity;
-          }
-        }
-
-        return pantryItems;
-      },
-    },
-    equipment: {
-      add: async (items: EquipmentItem | EquipmentItem[]) => {
-        equipmentItems.push(...(Array.isArray(items) ? items : [items]));
-
-        return equipmentItems;
-      },
-      remove: async (names: string | string[]) => {
-        for (const equipmentName of Array.isArray(names) ? names : [names]) {
-          const index = equipmentItems.findIndex((item) => item.equipmentName === equipmentName);
-
-          if (index >= 0) {
-            equipmentItems.splice(index, 1);
-          }
-        }
-
-        return equipmentItems;
-      },
-      getAll: async () => equipmentItems,
-    },
+    pantry: { getAll: async () => pantryItems },
+    equipment: { getAll: async () => equipmentItems },
     orderHistory: {
       add: async (order: OrderRecord) => {
         orders.push(order);
@@ -242,9 +198,6 @@ export function makeStorage(overrides: Partial<TestStorage> = {}): TestStorage {
         preferredLocations.push(location);
       },
       get: async () => preferredLocations.at(-1) ?? null,
-      delete: async () => {
-        preferredLocations.length = 0;
-      },
     },
   };
 

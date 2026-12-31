@@ -6,6 +6,7 @@ import { registerInventoryTools } from "@/tools/inventory.js";
 import { registerShoppingListTools } from "@/tools/shopping-list.js";
 import { createD1ShoppingStore } from "@/utils/d1-shopping-storage.js";
 import { ensureShoppingSchema, openTestShoppingDatabase } from "@test/d1-schema.js";
+import { inventoryChanges } from "@test/inventory-changes.js";
 import { toPromises } from "@test/promise-ports.js";
 import {
   getCapturedHandler,
@@ -163,8 +164,12 @@ describe("pantry and equipment", () => {
 
   async function saveInventory() {
     const store = await setup();
-    await store.pantry.add(foods.map((productName) => ({ productName, quantity: 1, addedAt })));
-    await store.equipment.add(tools.map((equipmentName) => ({ equipmentName, addedAt })));
+    await store.updateInventory(
+      inventoryChanges({
+        addPantry: foods.map((productName) => ({ productName, quantity: 1, addedAt })),
+        addEquipment: tools.map((equipmentName) => ({ equipmentName, addedAt })),
+      }),
+    );
 
     return store;
   }
@@ -200,7 +205,11 @@ describe("pantry and equipment", () => {
   it("shows food that expires first, wherever it is saved", async () => {
     const store = await saveInventory();
     const tomorrow = new Date(Date.now() + 86_400_000).toISOString();
-    await store.pantry.add({ productName: "Zucchini", quantity: 1, addedAt, expiresAt: tomorrow });
+    await store.updateInventory(
+      inventoryChanges({
+        addPantry: [{ productName: "Zucchini", quantity: 1, addedAt, expiresAt: tomorrow }],
+      }),
+    );
 
     expect((await readProfile({})).pantry[0].name).toBe("Zucchini");
   });

@@ -1,6 +1,7 @@
 import { parseAppResult } from "@/app-results.js";
 import { Effect, Result, Schema } from "effect";
 import type { PromisePort } from "@test/promise-ports.js";
+import { inventoryChanges } from "@test/inventory-changes.js";
 import { toPromises } from "@test/promise-ports.js";
 import { storageError } from "@/errors.js";
 import { createD1ShoppingStore } from "@/utils/d1-shopping-storage.js";
@@ -76,7 +77,11 @@ describe("shopping list editing tools", () => {
     const flour = { productName: "Flour", quantity: 0.5 };
     const { list, fixture, update, read } = await setupEdit([{ ...milk, price: 4 }, flour]);
     await update({ listId: list.id, change: [{ itemId: list.items[0].id, checked: true }] });
-    await fixture.storage.pantry.add({ productName: "milk", quantity: 1, addedAt: "2026-12-20" });
+    await fixture.storage.updateInventory(
+      inventoryChanges({
+        addPantry: [{ productName: "milk", quantity: 1, addedAt: "2026-12-20" }],
+      }),
+    );
     const source = await read();
     expect(source?.items[0]).toMatchObject({ checked: true, price: 4 });
 

@@ -2,6 +2,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { createD1ShoppingStore } from "@/utils/d1-shopping-storage.js";
 import { ensureShoppingSchema, openTestShoppingDatabase } from "@test/d1-schema.js";
+import { inventoryChanges } from "@test/inventory-changes.js";
+import type { InventoryChanges } from "@/utils/shopping-store.js";
 import { toPromises } from "@test/promise-ports.js";
 
 beforeAll(ensureShoppingSchema);
@@ -32,9 +34,15 @@ describe("D1 shopping storage", () => {
     };
 
     await user.preferredLocation.set(location);
-    await user.pantry.add({ productName: "Eggs", quantity: 6, addedAt: now });
-    await user.pantry.add({ productName: "eggs", quantity: 2, addedAt: now });
-    await user.equipment.add({ equipmentName: "Skillet", addedAt: now });
+    await user.updateInventory(
+      inventoryChanges({
+        addPantry: [{ productName: "Eggs", quantity: 6, addedAt: now }],
+        addEquipment: [{ equipmentName: "Skillet", addedAt: now }],
+      }),
+    );
+    await user.updateInventory(
+      inventoryChanges({ addPantry: [{ productName: "eggs", quantity: 2, addedAt: now }] }),
+    );
 
     expect(await user.preferredLocation.get()).toEqual(location);
     expect(await user.pantry.getAll()).toMatchObject([{ quantity: 8 }]);
@@ -43,33 +51,33 @@ describe("D1 shopping storage", () => {
     expect(await other.pantry.getAll()).toEqual([]);
     expect(await other.equipment.getAll()).toEqual([]);
 
-    await user.pantry.remove("eggs");
-    await user.equipment.remove("SKILLET");
-    await user.preferredLocation.delete();
+    await user.updateInventory(
+      inventoryChanges({ consumePantry: [{ name: "eggs" }], removeEquipment: ["SKILLET"] }),
+    );
     expect(await user.pantry.getAll()).toEqual([]);
     expect(await user.equipment.getAll()).toEqual([]);
-    expect(await user.preferredLocation.get()).toBeNull();
   });
 
   it("consumes duplicate and concurrent quantities without losing writes", async () => {
     const user = await shopper();
     const other = await shopper();
     const eggs = { productName: "Eggs", quantity: 12, addedAt: "2026-11-06" };
-    await user.pantry.add(eggs);
-    await other.pantry.add(eggs);
+
+    const consume = async (...consumePantry: InventoryChanges["consumePantry"]) =>
+      (await user.updateInventory(inventoryChanges({ consumePantry }))).pantry;
+
+    await user.updateInventory(inventoryChanges({ addPantry: [eggs] }));
+    await other.updateInventory(inventoryChanges({ addPantry: [eggs] }));
     expect(
-      await user.pantry.consume([
-        { name: "Eggs", quantity: 2 },
-        { name: "eggs", quantity: 3 },
-      ]),
+      await consume({ name: "Eggs", quantity: 2 }, { name: "eggs", quantity: 3 }),
     ).toMatchObject([{ quantity: 7 }]);
     await Promise.all([
-      user.pantry.consume([{ name: "EGGS", quantity: 2 }]),
-      user.pantry.consume([{ name: "eggs", quantity: 3 }]),
-      user.pantry.add({ ...eggs, quantity: 1 }),
+      consume({ name: "EGGS", quantity: 2 }),
+      consume({ name: "eggs", quantity: 3 }),
+      user.updateInventory(inventoryChanges({ addPantry: [{ ...eggs, quantity: 1 }] })),
     ]);
     expect(await user.pantry.getAll()).toMatchObject([{ quantity: 3 }]);
-    expect(await user.pantry.consume([{ name: "Eggs", quantity: 4 }])).toEqual([]);
+    expect(await consume({ name: "Eggs", quantity: 4 })).toEqual([]);
     expect(await other.pantry.getAll()).toMatchObject([{ quantity: 12 }]);
   });
 
@@ -77,32 +85,40 @@ describe("D1 shopping storage", () => {
     const user = await shopper();
     const now = "2026-09-23T00:00:00.000Z";
 
-    const stored = await user.pantry.add([
-      { productName: "Milk", quantity: 1, addedAt: now },
-      { productName: "MILK", quantity: 2, addedAt: now },
-      { productName: "Bread", quantity: 1, addedAt: now },
-    ]);
+    const { pantry: stored } = await user.updateInventory(
+      inventoryChanges({
+        addPantry: [
+          { productName: "Milk", quantity: 1, addedAt: now },
+          { productName: "MILK", quantity: 2, addedAt: now },
+          { productName: "Bread", quantity: 1, addedAt: now },
+        ],
+      }),
+    );
 
     expect(stored).toHaveLength(2);
     expect(stored.find((item) => item.productName === "Milk")).toMatchObject({
       quantity: 3,
     });
-    expect(await user.pantry.remove(["milk", "bread"])).toEqual([]);
+
+    const { pantry: left } = await user.updateInventory(
+      inventoryChanges({ consumePantry: [{ name: "milk" }, { name: "bread" }] }),
+    );
+
+    expect(left).toEqual([]);
   });
 
   it("rolls back pantry changes when equipment fails in the same inventory update", async () => {
     const user = await shopper();
     const milk = { productName: "Milk", quantity: 2, addedAt: "2026-11-17" };
-    await user.pantry.add(milk);
+    await user.updateInventory(inventoryChanges({ addPantry: [milk] }));
     await expect(
-      user.updateInventory({
-        addPantry: [milk],
-        setPantry: [],
-        consumePantry: [],
-        removeEquipment: [],
-        // @ts-expect-error Force a D1 NOT NULL violation after the pantry write.
-        addEquipment: [{ equipmentName: "Pan", addedAt: null }],
-      }),
+      user.updateInventory(
+        inventoryChanges({
+          addPantry: [milk],
+          // @ts-expect-error Force a D1 NOT NULL violation after the pantry write.
+          addEquipment: [{ equipmentName: "Pan", addedAt: null }],
+        }),
+      ),
     ).rejects.toThrow(/NOT NULL/i);
     expect(await user.pantry.getAll()).toEqual([milk]);
     expect(await user.equipment.getAll()).toEqual([]);
@@ -113,16 +129,20 @@ describe("D1 shopping storage", () => {
     const now = "2026-09-23T00:00:00.000Z";
 
     await expect(
-      user.pantry.add([
-        { productName: "Rice", quantity: 1, addedAt: now },
-        // NOT NULL violation fails the whole batch.
-        {
-          productName: "Beans",
-          // @ts-expect-error Deliberately violate the SQL NOT NULL contract to verify whole-batch rollback.
-          quantity: null,
-          addedAt: now,
-        },
-      ]),
+      user.updateInventory(
+        inventoryChanges({
+          addPantry: [
+            { productName: "Rice", quantity: 1, addedAt: now },
+            // NOT NULL violation fails the whole batch.
+            {
+              productName: "Beans",
+              // @ts-expect-error Deliberately violate the SQL NOT NULL contract to verify whole-batch rollback.
+              quantity: null,
+              addedAt: now,
+            },
+          ],
+        }),
+      ),
     ).rejects.toThrow(/NOT NULL/i);
     expect(await user.pantry.getAll()).toEqual([]);
   });
