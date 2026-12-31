@@ -25,11 +25,6 @@ import {
   weeklyDealWarning,
 } from "./weekly-deals/schema.js";
 
-type CircularsParams = {
-  divisionCode: string;
-  signal?: AbortSignal;
-};
-
 type SearchDealsParams = {
   locationId: string;
   searchProducts: ProductSearchFn;
@@ -37,32 +32,9 @@ type SearchDealsParams = {
 
 type SearchDealsResult = {
   deals: NormalizedWeeklyDeal[];
-  termCount: number;
   failedTermCount: number;
   failures: unknown[];
 };
-
-type PrintAdListingParams = {
-  eventId: string;
-  locationId: string;
-  signal?: AbortSignal;
-};
-
-type PrintAdPageParams = {
-  eventId: string;
-  eventPageId: string;
-  locationId: string;
-  signal?: AbortSignal;
-};
-
-type PrintAdOfferParams = {
-  eventId: string;
-  offerVersionProductGroupId: string;
-  locationId: string;
-  signal?: AbortSignal;
-};
-
-type IdentifiedDeal = { id: string };
 
 type PrintAdOutlineParams = {
   printCircular: Circular;
@@ -156,8 +128,6 @@ export interface QfcWeeklyDealsOptions {
   signal?: AbortSignal;
 }
 
-type DacsListingResponse = (typeof dacsListingResponseSchema)["Type"];
-
 type DacsPageResponse = (typeof dacsPageResponseSchema)["Type"];
 
 type DacsOfferDetails = (typeof dacsOfferDetailsSchema)["Type"];
@@ -168,10 +138,6 @@ interface ParsedDacsOffer {
   details?: string;
   imageUrl?: string;
   offerVersionProductGroupId?: string;
-}
-
-function getDefaultLocationId(locationId?: string): string {
-  return locationId?.length ? locationId : DEFAULT_QFC_LOCATION_ID;
 }
 
 /** Warnings reach the model and the shared cache, so the raw error is only logged. */
@@ -248,18 +214,21 @@ async function fetchJson<TSchema extends Schema.ConstraintDecoder<unknown>>(
   return validated.success;
 }
 
-async function fetchQfcWeeklyCirculars(params: CircularsParams): Promise<Circular[]> {
+async function fetchQfcWeeklyCirculars(
+  divisionCode: string,
+  signal?: AbortSignal,
+): Promise<Circular[]> {
   const url = new URL("/digitalads/v1/circulars", KROGER_DIGITAL_ADS_BASE);
   url.searchParams.append("filter.tags", "SHOPPABLE");
   url.searchParams.append("filter.tags", "CLASSIC_VIEW");
-  url.searchParams.append("filter.div", params.divisionCode);
+  url.searchParams.append("filter.div", divisionCode);
 
   const circulars = await fetchJson(url.toString(), circularsResponseSchema, {
     headers: { accept: "application/json", "user-agent": "Mozilla/5.0" },
-    signal: params.signal,
+    signal,
   });
 
-  return circulars.data || [];
+  return circulars.data;
 }
 
 function selectCurrentCirculars(circulars: Circular[]) {
@@ -283,10 +252,6 @@ function selectCurrentCirculars(circulars: Circular[]) {
 
   return { shoppable, print };
 }
-
-// ---------------------------------------------------------------------------
-// Kroger Product Search API — deal discovery
-// ---------------------------------------------------------------------------
 
 const DEAL_SEARCH_TERMS = [
   "chicken",
@@ -406,55 +371,22 @@ async function fetchDealsBySearchApi(params: SearchDealsParams): Promise<SearchD
 
   return {
     deals,
-    termCount: DEAL_SEARCH_TERMS.length,
     failedTermCount: failures.length,
     failures,
   };
 }
 
-// ---------------------------------------------------------------------------
-// Print-ad fallback (DACS)
-// ---------------------------------------------------------------------------
+/** Reads one resource of the print ad (DACS); `path` starts with the ad's event ID. */
+function fetchPrintAd<TSchema extends Schema.ConstraintDecoder<unknown>>(
+  path: string,
+  schema: TSchema,
+  locationId: string,
+  signal?: AbortSignal,
+): Promise<TSchema["Type"]> {
+  const url = new URL(`/api/dacs/${path}`, DACS_BASE);
+  url.searchParams.set("location", locationId);
 
-async function fetchPrintAdListing(params: PrintAdListingParams): Promise<DacsListingResponse> {
-  const url = new URL(`/api/dacs/${params.eventId}`, DACS_BASE);
-  url.searchParams.set("location", params.locationId);
-
-  const data = await fetchJson(url.toString(), dacsListingResponseSchema, {
-    headers: DACS_HEADERS,
-    signal: params.signal,
-  });
-
-  return data;
-}
-
-async function fetchPrintAdPage(params: PrintAdPageParams): Promise<DacsPageResponse> {
-  const url = new URL(`/api/dacs/${params.eventId}/pages/${params.eventPageId}`, DACS_BASE);
-
-  url.searchParams.set("location", params.locationId);
-
-  const data = await fetchJson(url.toString(), dacsPageResponseSchema, {
-    headers: DACS_HEADERS,
-    signal: params.signal,
-  });
-
-  return data;
-}
-
-async function fetchPrintAdOfferDetails(params: PrintAdOfferParams): Promise<DacsOfferDetails> {
-  const url = new URL(
-    `/api/dacs/${params.eventId}/offers/${params.offerVersionProductGroupId}`,
-    DACS_BASE,
-  );
-
-  url.searchParams.set("location", params.locationId);
-
-  const data = await fetchJson(url.toString(), dacsOfferDetailsSchema, {
-    headers: DACS_HEADERS,
-    signal: params.signal,
-  });
-
-  return data;
+  return fetchJson(url.toString(), schema, { headers: DACS_HEADERS, signal });
 }
 
 function parseDacsOfferFromMapConfig(mapConfig: string): ParsedDacsOffer | null {
@@ -535,29 +467,28 @@ function applyDacsOfferDetails(
   };
 }
 
-function dedupeDealsById<T extends IdentifiedDeal>(deals: T[]): T[] {
+function dedupeDealsById(deals: ParsedDacsOffer[]): ParsedDacsOffer[] {
   const seen = new Set<string>();
-  const unique: T[] = [];
 
-  for (const deal of deals) {
-    if (seen.has(deal.id)) {
-      continue;
+  return deals.filter(({ id }) => {
+    if (seen.has(id)) {
+      return false;
     }
 
-    seen.add(deal.id);
-    unique.push(deal);
-  }
+    seen.add(id);
 
-  return unique;
+    return true;
+  });
 }
 
 /** Every offer in the ad. The pages name the offers; their prices are separate requests. */
 async function readPrintAdOutline(params: PrintAdOutlineParams): Promise<PrintAdOutline> {
-  const listing = await fetchPrintAdListing({
-    eventId: params.printCircular.eventId,
-    locationId: params.locationId,
-    signal: params.signal,
-  });
+  const listing = await fetchPrintAd(
+    params.printCircular.eventId,
+    dacsListingResponseSchema,
+    params.locationId,
+    params.signal,
+  );
 
   const pages = listing.pages ?? [];
   const selectedPages = pages.slice(0, MAX_AD_PAGES);
@@ -569,12 +500,12 @@ async function readPrintAdOutline(params: PrintAdOutlineParams): Promise<PrintAd
           throw new Error("The ad lists a page without an ID.");
         }
 
-        const response = await fetchPrintAdPage({
-          eventId: params.printCircular.eventId,
-          eventPageId: page.eventPageId,
-          locationId: params.locationId,
-          signal: params.signal,
-        });
+        const response = await fetchPrintAd(
+          `${params.printCircular.eventId}/pages/${page.eventPageId}`,
+          dacsPageResponseSchema,
+          params.locationId,
+          params.signal,
+        );
 
         return { offers: parsePageOffers(response), error: undefined };
       } catch (error) {
@@ -631,12 +562,12 @@ export async function readOfferPrices({
 
   const readOffer = async (deal: NormalizedWeeklyDeal): Promise<OfferRead> => {
     try {
-      const offer = await fetchPrintAdOfferDetails({
-        eventId: eventId ?? "",
-        offerVersionProductGroupId: deal.offerGroupId ?? "",
-        locationId: data.locationId,
+      const offer = await fetchPrintAd(
+        `${eventId ?? ""}/offers/${deal.offerGroupId ?? ""}`,
+        dacsOfferDetailsSchema,
+        data.locationId,
         signal,
-      });
+      );
 
       return { deal: applyDacsOfferDetails(deal, offer), failed: false };
     } catch {
@@ -685,14 +616,10 @@ function withKnownPrices(
   });
 }
 
-// ---------------------------------------------------------------------------
-// Main entry point
-// ---------------------------------------------------------------------------
-
 export async function getQfcWeeklyDeals(
   options: QfcWeeklyDealsOptions = {},
 ): Promise<QfcDealsApiResponse> {
-  const locationId = getDefaultLocationId(options.locationId);
+  const locationId = options.locationId?.length ? options.locationId : DEFAULT_QFC_LOCATION_ID;
   const divisionCode = locationId.slice(0, 3);
   const warnings: QfcDealsApiResponse["warnings"] = [];
 
@@ -701,10 +628,7 @@ export async function getQfcWeeklyDeals(
   let printCircular: Circular | undefined;
 
   try {
-    const circulars = await fetchQfcWeeklyCirculars({
-      divisionCode,
-      signal: options.signal,
-    });
+    const circulars = await fetchQfcWeeklyCirculars(divisionCode, options.signal);
 
     const selected = selectCurrentCirculars(circulars);
     shoppableCircular = selected.shoppable;
@@ -779,7 +703,7 @@ export async function getQfcWeeklyDeals(
   // Fallback: Kroger Product Search API (requires auth)
   if (options.searchProducts) {
     try {
-      const { deals, termCount, failedTermCount, failures } = await fetchDealsBySearchApi({
+      const { deals, failedTermCount, failures } = await fetchDealsBySearchApi({
         locationId,
         searchProducts: options.searchProducts,
       });
@@ -788,7 +712,7 @@ export async function getQfcWeeklyDeals(
         warnings.push(
           weeklyDealWarning("search_partial", {
             failedTerms: failedTermCount,
-            totalTerms: termCount,
+            totalTerms: DEAL_SEARCH_TERMS.length,
           }),
         );
       }
@@ -824,5 +748,5 @@ export async function getQfcWeeklyDeals(
     }
   }
 
-  throw new Error(`Failed to fetch deals from all sources (division ${divisionCode}).`.trim());
+  throw new Error(`Failed to fetch deals from all sources (division ${divisionCode}).`);
 }
