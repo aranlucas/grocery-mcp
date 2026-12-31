@@ -7,6 +7,8 @@ allowBuilds:
 minimumReleaseAge: 0
 
 overrides:
+  # Sentry 11.29.0 uses glob for JavaScript and source-map discovery.
+  "@sentry/bundler-plugins@11.29.0>glob": "15.0.20"
   "ws@>=8.0.0 <8.23.2": "^8.23.2"
   "undici@>=7.0.0 <7.30.1": "^7.30.1"
 
@@ -15,8 +17,3 @@ permissions:
     skills: true
 
 pmOnFail: ignore
-
-skills:
-  dirs:
-    - .agent/skills
-    - .claude/skills
