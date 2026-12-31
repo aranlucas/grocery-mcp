@@ -150,7 +150,6 @@ function makeMockUserStorage(preferredLocation: PreferredLocation | null = null)
     preferredLocation: {
       get: vi.fn<PreferredLocationFake["get"]>().mockResolvedValue(preferredLocation),
       set: vi.fn<PreferredLocationFake["set"]>(async () => {}),
-      delete: vi.fn<PreferredLocationFake["delete"]>(async () => {}),
     },
   };
 }

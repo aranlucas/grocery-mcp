@@ -43,8 +43,6 @@ type CheckPayload = AppResultPayloads["check_shopping_list"];
 
 export type CheckedItem = CheckPayload["items"][number];
 
-export type SwapOption = CheckedItem["swaps"][number];
-
 export type CheckTotals = CheckPayload["totals"];
 
 const MAX_SWAPS = 3;

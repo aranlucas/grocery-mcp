@@ -1,4 +1,4 @@
-import { and, desc, eq, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import {
   batchSelect,
@@ -78,25 +78,6 @@ function listFromRow(row: typeof shoppingLists.$inferSelect): ShoppingList {
 
   return list;
 }
-
-/**
- * Applies writes and reads the result back in one D1 batch. D1 runs a batch
- * as a single transaction in order, so a failure leaves nothing half-written
- * and duplicate names still merge in request order.
- */
-const writeThenRead = <T extends typeof pantryItems | typeof equipmentItems>(
-  db: ShoppingDatabase,
-  writes: BatchQuery[],
-  table: T,
-  where: SQL,
-) => {
-  const read = batchSelect(db, table, where, table.nameKey);
-
-  return Effect.map(
-    db.$client.batch([...writes.map((query) => batchStatement(db, query)), read.statement]),
-    (results) => read.mapRows(results.at(-1) ?? []),
-  );
-};
 
 /** D1-backed shopping records for one authenticated Kroger shopper. */
 export function createD1ShoppingStore(db: ShoppingDatabase, userId: string): ShoppingStore {
@@ -397,71 +378,9 @@ export function createD1ShoppingStore(db: ShoppingDatabase, userId: string): Sho
               .run();
           }),
         ),
-      delete: () =>
-        d1Query(
-          Effect.gen(function* () {
-            yield* db.delete(preferredStores).where(eq(preferredStores.userId, userId)).run();
-          }),
-        ),
     },
-    pantry: {
-      getAll: () => d1Query(getPantry()),
-      add: (items) =>
-        d1Query(
-          Effect.gen(function* () {
-            const entries = Array.isArray(items) ? items : [items];
-
-            const writes = addPantry(entries);
-
-            return toPantryItems(yield* writeThenRead(db, writes, pantryItems, pantryOwner));
-          }),
-        ),
-      remove: (names) =>
-        d1Query(
-          Effect.gen(function* () {
-            const writes = (Array.isArray(names) ? names : [names]).map((name) =>
-              db
-                .delete(pantryItems)
-                .where(and(eq(pantryItems.userId, userId), eq(pantryItems.nameKey, nameKey(name)))),
-            );
-
-            return toPantryItems(yield* writeThenRead(db, writes, pantryItems, pantryOwner));
-          }),
-        ),
-      consume: (items) =>
-        d1Query(
-          Effect.gen(function* () {
-            const writes = items.flatMap(consumePantry);
-
-            return toPantryItems(yield* writeThenRead(db, writes, pantryItems, pantryOwner));
-          }),
-        ),
-    },
-    equipment: {
-      getAll: () => d1Query(getEquipment()),
-      add: (items) =>
-        d1Query(
-          Effect.gen(function* () {
-            const entries = Array.isArray(items) ? items : [items];
-
-            const writes = addEquipment(entries);
-
-            return toEquipmentItems(
-              yield* writeThenRead(db, writes, equipmentItems, equipmentOwner),
-            );
-          }),
-        ),
-      remove: (names) =>
-        d1Query(
-          Effect.gen(function* () {
-            const writes = removeEquipment(Array.isArray(names) ? names : [names]);
-
-            return toEquipmentItems(
-              yield* writeThenRead(db, writes, equipmentItems, equipmentOwner),
-            );
-          }),
-        ),
-    },
+    pantry: { getAll: () => d1Query(getPantry()) },
+    equipment: { getAll: () => d1Query(getEquipment()) },
     shoppingList: {
       create: ({ name, items, householdId }) =>
         d1Query(

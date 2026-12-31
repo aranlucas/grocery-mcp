@@ -36,7 +36,6 @@ function makeStorage(preferredLocation?: PreferredLocation): PreferredLocationSt
   return fromPromises<PreferredLocationStore>({
     set: async () => {},
     get: async () => stored,
-    delete: async () => {},
   });
 }
 

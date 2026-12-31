@@ -4,6 +4,7 @@ import type { CreateShoppingListArgs } from "@/tools/tool-types.js";
  * view, lists can be found by name, prices produce an estimated total, and
  * pantry items can be partly used up.
  */
+import { inventoryChanges } from "@test/inventory-changes.js";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { parseAppResult } from "@/app-results.js";
@@ -83,7 +84,11 @@ describe("app-backed shopping list tools", () => {
 
   it("applies every partial pantry removal for duplicate names", async () => {
     const fixture = setup();
-    await fixture.storage.pantry.add({ productName: "Eggs", quantity: 12, addedAt: "2026-11-06" });
+    await fixture.storage.updateInventory(
+      inventoryChanges({
+        addPantry: [{ productName: "Eggs", quantity: 12, addedAt: "2026-11-06" }],
+      }),
+    );
 
     const result = await getCapturedHandler("update_inventory")({
       pantry: {

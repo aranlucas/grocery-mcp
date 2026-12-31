@@ -1,5 +1,6 @@
 import { Result, Schema } from "effect";
 import { productClientWith } from "@test/kroger-clients.js";
+import { inventoryChanges } from "@test/inventory-changes.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { components } from "@/services/kroger/product.js";
@@ -276,7 +277,7 @@ describe("shop_for_items product options", () => {
 
   it("names the store setup steps without searching when no preferred store is set", async () => {
     const { context, get, call } = await setup();
-    await context.storage.preferredLocation.delete();
+    context.storage.preferredLocation.get = async () => null;
     const result = await call({ items: [{ name: "milk" }] });
     expect(result.isError).toBe(true);
     expect(result.text).toContain("search_stores");
@@ -286,11 +287,11 @@ describe("shop_for_items product options", () => {
 
   it("includes pantry flags without writing household data", async () => {
     const { context, call } = await setup();
-    await context.storage.pantry.add({
-      productName: "Whole Milk",
-      quantity: 1,
-      addedAt: new Date().toISOString(),
-    });
+    await context.storage.updateInventory(
+      inventoryChanges({
+        addPantry: [{ productName: "Whole Milk", quantity: 1, addedAt: new Date().toISOString() }],
+      }),
+    );
     const result = await call({ items: [{ name: "whole milk" }] });
     expect(options(result).results[0].flags).toContain("in pantry");
     expect(result.text).toContain("in pantry");

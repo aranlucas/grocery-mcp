@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { z } from "zod";
 import type { MockInstance } from "vitest";
 import type { ToolArguments } from "@test/v2-tool-handler.js";
+import { inventoryChanges } from "@test/inventory-changes.js";
 import { memoryKv } from "@test/memory-kv.js";
 import { failedAdWarning } from "@test/weekly-deals-fixtures.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -72,11 +73,11 @@ describe("shopping profile with weekly deals", () => {
     fetchDeals.mockReset().mockResolvedValue(dealsResponse());
     context = makeContext(makeStorage());
     context.fetchDeals = fetchDeals;
-    await context.storage.pantry.add({
-      productName: "Rice",
-      quantity: 2,
-      addedAt: new Date().toISOString(),
-    });
+    await context.storage.updateInventory(
+      inventoryChanges({
+        addPantry: [{ productName: "Rice", quantity: 2, addedAt: new Date().toISOString() }],
+      }),
+    );
     await context.storage.preferredLocation.set(PREFERRED_STORE);
     cache = new Map();
     const kv = memoryKv(cache);
@@ -162,7 +163,7 @@ describe("shopping profile with weekly deals", () => {
   });
 
   it("supports planning from deals with an empty pantry", async () => {
-    await context.storage.pantry.remove("Rice");
+    await context.storage.updateInventory(inventoryChanges({ consumePantry: [{ name: "Rice" }] }));
     const result = await call({ includeWeeklyDeals: true });
     expect(result.isError).toBe(false);
     expect(result.text).toContain("Pantry:\n- empty");

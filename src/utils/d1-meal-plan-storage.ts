@@ -43,12 +43,12 @@ function changedPlan(): AppError {
   );
 }
 
-/** Shopper-scoped plans, with optimistic edits and one transactional list preparation. */
 /** Run domain validation inside a store Effect, so its throw is a failure rather than a defect. */
 function attempt<A>(run: () => A) {
   return Effect.try({ try: run, catch: (cause) => cause });
 }
 
+/** Shopper-scoped plans, with optimistic edits and one transactional list preparation. */
 export function createD1MealPlanStore(db: ShoppingDatabase, userId: string) {
   const owned = (id: string) => and(eq(mealPlans.id, id), eq(mealPlans.userId, userId));
   const select = (id: string) => db.select().from(mealPlans).where(owned(id));

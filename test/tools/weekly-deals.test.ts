@@ -431,7 +431,6 @@ function makeWeeklyDealsContext(
   const preferredLocationStore = fromPromises<PreferredLocationStore>({
     get: async () => preferredLocation,
     set: async () => {},
-    delete: async () => {},
   });
 
   const weeklyDealsCache = createWeeklyDealsCache(kv);
