@@ -51,3 +51,5 @@ Merging to `main` releases: Workers Builds runs `pnpm run deploy`, which applies
 ## Validate
 
 Run `pnpm run ci` for the full pre-push check. It downloads headless Chromium on first use. On a fresh Linux machine, first run `pnpm exec e2e-web install chromium --with-deps`.
+
+If another preview uses port 4173, run `GROCERY_E2E_PORT=4319 pnpm run ci` or set the same variable on `git push`. The browser and Vite use the selected port together.
