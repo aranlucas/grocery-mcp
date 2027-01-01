@@ -81,6 +81,23 @@ describe("D1 shopping storage", () => {
     expect(await other.pantry.getAll()).toMatchObject([{ quantity: 12 }]);
   });
 
+  it("keeps fractional pantry amounts exact as they are bought and used up", async () => {
+    const user = await shopper();
+    const flour = { productName: "Flour", addedAt: "2026-11-06" };
+    const use = inventoryChanges({ consumePantry: [{ name: "Flour", quantity: 1.2 }] });
+
+    await user.updateInventory(inventoryChanges({ addPantry: [{ ...flour, quantity: 1.1 }] }));
+
+    const bought = await user.updateInventory(
+      inventoryChanges({ addPantry: [{ ...flour, quantity: 2.5 }] }),
+    );
+
+    expect(bought.pantry).toMatchObject([{ quantity: 3.6 }]);
+    expect((await user.updateInventory(use)).pantry).toMatchObject([{ quantity: 2.4 }]);
+    expect((await user.updateInventory(use)).pantry).toMatchObject([{ quantity: 1.2 }]);
+    expect((await user.updateInventory(use)).pantry).toEqual([]);
+  });
+
   it("merges duplicate pantry names within one batched write", async () => {
     const user = await shopper();
     const now = "2026-09-23T00:00:00.000Z";

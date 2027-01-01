@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import type { OrderRecord } from "@/domain/shopping.js";
 
-import { computeRestockSuggestions } from "@/services/order-insights.js";
+import {
+  computeFrequentlyPurchasedItems,
+  computeRestockSuggestions,
+} from "@/services/order-insights.js";
 
 type OrderItemInput = { productName: string; quantity?: number };
 
@@ -134,6 +137,28 @@ describe("order history insights", () => {
       ]);
     });
 
+    it("does not call an item due because past orders were recorded in one sitting", () => {
+      const MINUTE = 1 / (24 * 60);
+
+      const backfilled = [4, 3, 2].map((minutes) =>
+        makeOrder(`o${minutes}`, minutes * MINUTE, [{ productName: "Milk" }]),
+      );
+
+      expect(computeRestockSuggestions(backfilled, now)).toEqual([]);
+    });
+
+    it("counts orders recorded in one sitting as one purchase in the usual interval", () => {
+      const orders = [30.02, 30.01, 30, 20, 10.01, 10].map((daysAgo) =>
+        makeOrder(`o${daysAgo}`, daysAgo, [{ productName: "Milk" }]),
+      );
+
+      // Usually every 10 days, so nothing is due 9 days after the last one.
+      expect(computeRestockSuggestions(orders, now - DAY)).toEqual([]);
+      expect(computeRestockSuggestions(orders, now + DAY)).toEqual([
+        { name: "Milk", daysSinceLast: 11, medianIntervalDays: 10 },
+      ]);
+    });
+
     it("recognizes a most recent purchase at the Unix epoch", () => {
       const orders: OrderRecord[] = ["1969-12-12", "1969-12-22", "1970-01-01"].map((date) => ({
         orderId: date,
@@ -161,6 +186,7 @@ describe("order history insights", () => {
       };
 
       expect(computeRestockSuggestions([order], now)).toEqual([]);
+      expect(computeFrequentlyPurchasedItems([order])).toEqual([{ name: "yogurt", count: 1 }]);
     });
   });
 });

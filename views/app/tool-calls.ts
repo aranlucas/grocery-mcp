@@ -397,9 +397,11 @@ export async function editShoppingListItem(
   return data;
 }
 
+/** Pass the same `orderId` on a retry: a failed reply can hide an order that was saved. */
 export async function recordPurchase(
   app: Parameters<typeof callTool>[0],
   items: ShoppingListItemData[],
+  orderId: string,
 ): Promise<void> {
   const purchased = items.flatMap((item) =>
     item.upc
@@ -420,7 +422,7 @@ export async function recordPurchase(
 
   await callForView(
     app,
-    { name: "record_order", arguments: { items: purchased } },
+    { name: "record_order", arguments: { orderId, items: purchased } },
     "Could not record the purchase",
   );
 }

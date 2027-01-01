@@ -52,6 +52,24 @@ test("adds a list then records a completed purchase", async ({ app, screen }) =>
   await expect(screen.getByRole("button", "Recorded")).toBeDisabled();
 });
 
+test("retries a failed purchase recording as the same purchase", async ({ app, screen }) => {
+  await app.open("/preview.html");
+  await screen.getByRole("combobox", "Preview view").selectOption({ value: "list" });
+  await screen.getByRole("button", "Add 3 items to cart").tap();
+  await expect(screen.getByRole("button", "Added to cart")).toBeVisible();
+  await screen.getByRole("checkbox", "Fail actions").check();
+  await screen.getByRole("button", "Mark as purchased").tap();
+  await expect(screen.getByRole("alert")).toContainText("session expired");
+  await screen.getByRole("checkbox", "Fail actions").uncheck();
+  await screen.getByRole("button", "Retry recording").tap();
+  await expect(screen.getByText("Recorded in your order history.")).toBeVisible();
+  await expect(
+    screen.getByText(
+      "Completed record_order. Order IDs received: 1. Uses a simulated host; no account or cart is changed.",
+    ),
+  ).toBeVisible();
+});
+
 test("blocks retry after an ambiguous cart write until the shopper confirms it is not in the cart", async ({
   app,
   screen,

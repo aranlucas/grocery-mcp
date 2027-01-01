@@ -11,8 +11,8 @@ export function computeFrequentlyPurchasedItems(
   const itemFrequency = new Map<string, number>();
 
   for (const order of recentOrders) {
-    for (const item of order.items) {
-      const name = item.productName.toLowerCase();
+    // Several lines of one order are one purchase.
+    for (const name of new Set(order.items.map((item) => item.productName.toLowerCase()))) {
       itemFrequency.set(name, (itemFrequency.get(name) ?? 0) + 1);
     }
   }
@@ -31,6 +31,24 @@ export type RestockSuggestion = {
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
 
+/** Orders are dated when they are recorded, so past orders entered together land minutes apart. */
+const SAME_PURCHASE_MS = MS_PER_DAY / 2;
+
+/** Purchase times in order, keeping the first of each group recorded together. */
+function separatePurchases(timestamps: number[]): number[] {
+  const purchases: number[] = [];
+
+  for (const time of timestamps.toSorted((a, b) => a - b)) {
+    const previous = purchases.at(-1);
+
+    if (previous === undefined || time - previous >= SAME_PURCHASE_MS) {
+      purchases.push(time);
+    }
+  }
+
+  return purchases;
+}
+
 function median(values: number[]): number {
   const sorted = [...values].toSorted((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
@@ -40,7 +58,7 @@ function median(values: number[]): number {
 
 /**
  * Replenishment: for each product name (case-insensitive) with at least 3
- * purchases in order history, computes the median interval between
+ * separate purchases in order history, computes the median interval between
  * consecutive purchases and flags items overdue relative to that interval —
  * i.e. `now - lastPurchase > medianInterval`. Sorted most-overdue first,
  * capped at 5.
@@ -85,11 +103,12 @@ export function computeRestockSuggestions(
   const suggestions: RestockSuggestion[] = [];
 
   for (const { displayName, timestamps } of purchasesByName.values()) {
-    if (timestamps.length < 3) {
+    const sorted = separatePurchases(timestamps);
+
+    if (sorted.length < 3) {
       continue;
     }
 
-    const sorted = [...timestamps].toSorted((a, b) => a - b);
     const intervals: number[] = [];
 
     for (let i = 1; i < sorted.length; i++) {

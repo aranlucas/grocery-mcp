@@ -401,6 +401,8 @@ export function ShoppingListView({ data, setData, app, canCallTools }: ShoppingL
     (): "idle" | "loading" | "done" | "error" => "idle",
   );
 
+  const [orderId] = useResettableState(listId, () => `ORD-${crypto.randomUUID()}`);
+
   const [purchaseError, setPurchaseError] = useResettableState(listId, (): string | null => null);
 
   const [checkState, setCheckState] = useResettableState(
@@ -455,13 +457,13 @@ export function ShoppingListView({ data, setData, app, canCallTools }: ShoppingL
     setPurchaseError(null);
 
     try {
-      await recordPurchase(app, readyItems);
+      await recordPurchase(app, readyItems, orderId);
       setPurchaseState("done");
     } catch (error) {
       setPurchaseState("error");
       setPurchaseError(error instanceof Error ? error.message : "Could not record purchase");
     }
-  }, [app, readyItems, setPurchaseState, setPurchaseError]);
+  }, [app, readyItems, orderId, setPurchaseState, setPurchaseError]);
 
   const headerBadge = useMemo(
     () => (

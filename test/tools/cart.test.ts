@@ -626,7 +626,8 @@ describe("add_shopping_list_to_cart tool", () => {
       const result = await handler({ listId: SHORT_LIST_ID });
 
       expect(result.isError).toBe(true);
-      expect(result.text).toContain("No location specified");
+      // The input this tool accepts; an unknown one would be ignored.
+      expect(result.text).toContain("Pass storeId");
     });
   });
 

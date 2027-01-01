@@ -346,6 +346,7 @@ export function Preview() {
   const [listData, setListData] = useState<AppData | null>(LIST);
   const listRef = useRef<ShoppingListContent>(LIST);
   const listsRef = useRef<ShoppingListsContent>(LISTS);
+  const orderIdsRef = useRef(new Set<string>());
 
   const handleView = useCallback((event: ChangeEvent<HTMLSelectElement>) => {
     const next = event.target.value;
@@ -377,6 +378,11 @@ export function Preview() {
         await new Promise((resolve) => {
           setTimeout(resolve, 600);
         });
+
+        // A failed reply can hide a saved order, so every attempt counts.
+        if (call.name === "record_order") {
+          orderIdsRef.current.add(call.arguments.orderId ?? crypto.randomUUID());
+        }
 
         if (unknownCart && call.name === "add_shopping_list_to_cart") {
           return {
@@ -463,6 +469,8 @@ export function Preview() {
         }
 
         if (call.name === "record_order") {
+          setLastAction(`Completed ${call.name}. Order IDs received: ${orderIdsRef.current.size}.`);
+
           return {
             content: [],
             ...appResult("record_order", {

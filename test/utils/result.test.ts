@@ -191,7 +191,7 @@ describe("resolveLocation", () => {
     const result = await resolve(storage.preferredLocation);
     const error = Result.getOrThrow(Result.flip(result));
     expect(error._tag).toBe("NotFoundError");
-    expect(error.message).toContain("No location specified");
+    expect(error.message).toContain("No store given");
   });
 
   it("returns STORAGE_ERROR when storage read fails", async () => {
