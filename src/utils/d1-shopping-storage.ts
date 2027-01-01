@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { Effect } from "effect";
 import {
   batchSelect,
@@ -27,6 +27,11 @@ import { forbiddenError, notFoundError, storageError } from "../errors.js";
 
 function nameKey(name: string): string {
   return name.trim().toLowerCase();
+}
+
+/** Drops binary floating-point noise, so 3.6 less 1.2 three times leaves nothing. */
+function exactAmount(amount: SQL): SQL {
+  return sql`ROUND(${amount}, 6)`;
 }
 
 function toPantryItems(rows: (typeof pantryItems.$inferSelect)[]) {
@@ -125,7 +130,7 @@ export function createD1ShoppingStore(db: ShoppingDatabase, userId: string): Sho
         .onConflictDoUpdate({
           target: [pantryItems.userId, pantryItems.nameKey],
           set: {
-            quantity: sql`${pantryItems.quantity} + excluded.quantity`,
+            quantity: exactAmount(sql`${pantryItems.quantity} + excluded.quantity`),
             addedAt: item.addedAt,
             expiresAt: sql`COALESCE(excluded.expires_at, ${pantryItems.expiresAt})`,
           },
@@ -166,7 +171,7 @@ export function createD1ShoppingStore(db: ShoppingDatabase, userId: string): Sho
     return [
       db
         .update(pantryItems)
-        .set({ quantity: sql`${pantryItems.quantity} - ${item.quantity}` })
+        .set({ quantity: exactAmount(sql`${pantryItems.quantity} - ${item.quantity}`) })
         .where(owned)
         .returning({ name: pantryItems.nameKey }),
       db.delete(pantryItems).where(and(owned, sql`${pantryItems.quantity} <= 0`)),

@@ -21,7 +21,7 @@ export function resolveLocation(
         ? Effect.succeed({ locationId: location.locationId, locationName: location.locationName })
         : Effect.fail(
             notFoundError(
-              "No location specified and no preferred store set. Please provide a locationId or set your preferred store using set_preferred_store.",
+              "No store given and no preferred store set. Pass storeId from search_stores, or save one with set_preferred_store.",
             ),
           ),
     ),
